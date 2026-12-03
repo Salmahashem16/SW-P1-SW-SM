@@ -8,6 +8,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { AuthModule } from './auth/auth.module';
+import { BlogModule } from './blog/blog.module';
 import { BookingsModule } from './bookings/bookings.module';
 import { HotelBookingsModule } from './bookings/hotel-bookings/hotel-bookings.module';
 import { DomainEventsModule } from './common/events/domain-events';
@@ -53,6 +54,7 @@ import { ItinerariesModule } from './itineraries/itineraries.module';
     AdminModule,
     ModerationModule,
     ItinerariesModule,
+    BlogModule,
   ],
   controllers: [AppController],
   providers: [AppService],
