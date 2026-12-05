@@ -55,8 +55,14 @@ export class Post {
   @Prop({ type: [PostImageSchema], default: [] })
   images: PostImage[];
 
-  @Prop({ required: true, enum: POST_STATUSES, default: 'draft', index: true })
-  status: PostStatus;
+  @Prop({
+  type: String,
+  required: true,
+  enum: POST_STATUSES,
+  default: 'draft',
+  index: true,
+})
+status: PostStatus;
 
   /** Set the first time the post is published; used to sort the public list. */
   @Prop({ type: Date, default: null })
