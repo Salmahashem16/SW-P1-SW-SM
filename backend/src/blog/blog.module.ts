@@ -2,18 +2,31 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { UploadsModule } from '../common/uploads/uploads.module';
+import { ModerationModule } from '../moderation/moderation.module';
+import { CommentsController } from './comments.controller';
+import { CommentsService } from './comments.service';
+import { LikesController } from './likes.controller';
+import { LikesService } from './likes.service';
 import { PostsController } from './posts.controller';
 import { PostsService } from './posts.service';
+import { Comment, CommentSchema } from './schemas/comment.schema';
+import { PostLike, PostLikeSchema } from './schemas/post-like.schema';
 import { Post, PostSchema } from './schemas/post.schema';
 
 /** Blog & community (BLG-xx). */
 @Module({
   imports: [
-    MongooseModule.forFeature([{ name: Post.name, schema: PostSchema }]),
+    MongooseModule.forFeature([
+      { name: Post.name, schema: PostSchema },
+      { name: Comment.name, schema: CommentSchema },
+      { name: PostLike.name, schema: PostLikeSchema },
+    ]),
     UploadsModule,
+    // CommentsService registers the comment delete handler (GEN-10).
+    ModerationModule,
   ],
-  controllers: [PostsController],
-  providers: [PostsService],
+  controllers: [PostsController, CommentsController, LikesController],
+  providers: [PostsService, CommentsService, LikesService],
   exports: [MongooseModule],
 })
 export class BlogModule {}

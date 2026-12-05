@@ -54,9 +54,15 @@ describe('BLG-03 and BLG-04', () => {
       removeAll: jest.fn(async () => undefined),
     };
 
+    // BLG-05 / BLG-06 dependencies, not under test here.
+    const comments = { deleteForPost: jest.fn(async () => undefined) };
+    const likes = { deleteForPost: jest.fn(async () => undefined) };
+
     const service = new PostsService(
       model as never,
       images as never,
+      comments as never,
+      likes as never,
     );
 
     jest.spyOn(service, 'findOne').mockResolvedValue(
