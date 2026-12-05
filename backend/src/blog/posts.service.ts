@@ -11,6 +11,8 @@ import type { ListOwnPostsQueryDto } from './dto/list-own-posts-query.dto';
 import type { AuthUser } from '../auth/auth.types';
 import type { UploadedImage } from '../common/uploads/image-upload';
 import { ImageStorageService } from '../common/uploads/image-storage.service';
+import { CommentsService } from './comments.service';
+import { LikesService } from './likes.service';
 import { canView, visibleTo } from '../moderation/moderation-fields.plugin';
 import type { CreatePostDto } from './dto/create-post.dto';
 import type { ListPostsQueryDto } from './dto/list-posts-query.dto';
@@ -46,6 +48,8 @@ export class PostsService {
   constructor(
     @InjectModel(Post.name) private readonly postModel: Model<Post>,
     private readonly images: ImageStorageService,
+    private readonly comments: CommentsService,
+    private readonly likes: LikesService,
   ) {}
 
   /**
@@ -168,8 +172,11 @@ export class PostsService {
       })),
       likeCount: post.likeCount,
       commentCount: post.commentCount,
-      // Filled in when comments are added (BLG-05).
-      comments: [],
+      // BLG-06: whether the viewer has liked this post.
+      likedByMe: await this.likes.isLikedBy(post._id, viewer),
+      // BLG-05: first page of comments, oldest first. More pages:
+      // GET /api/posts/:id/comments?page=2
+      comments: (await this.comments.listForPost(post._id, viewer)).items,
       isAuthor,
     };
   }
@@ -298,6 +305,12 @@ async remove(id: string, user: AuthUser) {
   await this.images.removeAll(
     post.images.map((image) => image.filename),
   );
+
+  // BLG-05 / BLG-06: remove the deleted post's comments and likes too.
+  await Promise.all([
+    this.comments.deleteForPost(post._id),
+    this.likes.deleteForPost(post._id),
+  ]);
 
   return {
     message: 'Post deleted successfully',
