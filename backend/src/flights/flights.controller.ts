@@ -4,6 +4,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -228,5 +229,43 @@ cancelFlight(
     user,
   );
 }
-
+@Get('flights/:id/bookings')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('airlineModerator')
+@ApiCookieAuth('access_token')
+@ApiOperation({
+  summary: 'View flight bookings (FLT-29)',
+})
+@Header('Cache-Control', 'no-store')
+getFlightBookings(
+  @Param('id') id: string,
+  @CurrentUser() user: AuthUser,
+) {
+  return this.flightsService.getFlightBookings(
+    id,
+    user,
+  );
+}
+@Get('flights/:id/passengers/export')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('airlineModerator')
+@ApiCookieAuth('access_token')
+@ApiOperation({
+  summary: 'Export flight passengers as CSV (FLT-29)',
+})
+@Header('Content-Type', 'text/csv; charset=utf-8')
+@Header(
+  'Content-Disposition',
+  'attachment; filename="passengers.csv"',
+)
+@Header('Cache-Control', 'no-store')
+exportFlightPassengers(
+  @Param('id') id: string,
+  @CurrentUser() user: AuthUser,
+) {
+  return this.flightsService.exportFlightPassengers(
+    id,
+    user,
+  );
+}
 }

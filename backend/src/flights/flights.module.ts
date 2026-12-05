@@ -1,4 +1,3 @@
-
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
@@ -8,6 +7,10 @@ import { FlightsService } from './flights.service';
 import { Airline, AirlineSchema } from './schemas/airline.schema';
 import { Airport, AirportSchema } from './schemas/airport.schema';
 import { Flight, FlightSchema } from './schemas/flight.schema';
+import {
+  FlightBooking,
+  FlightBookingSchema,
+} from '../bookings/schemas/flight-booking.schema';
 
 @Module({
   imports: [
@@ -15,6 +18,7 @@ import { Flight, FlightSchema } from './schemas/flight.schema';
       { name: Airline.name, schema: AirlineSchema },
       { name: Airport.name, schema: AirportSchema },
       { name: Flight.name, schema: FlightSchema },
+      { name: FlightBooking.name, schema: FlightBookingSchema },
     ]),
   ],
   controllers: [FlightsController],
