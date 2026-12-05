@@ -19,6 +19,37 @@ export type FlightBookingDocument = HydratedDocument<FlightBooking>;
  *   userId, airlineId, departureAt (outbound departure, UTC),
  *   totalAmount, currency, status, bookingReference, createdAt.
  */
+@Schema({ _id: false })
+export class FlightBookingSegment {
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    ref: 'Flight',
+    required: true,
+  })
+  flightId: Types.ObjectId;
+
+  @Prop({ type: String })
+  cabinClass?: string;
+}
+
+export const FlightBookingSegmentSchema =
+  SchemaFactory.createForClass(FlightBookingSegment);
+
+@Schema({ _id: false })
+export class FlightBookingPassenger {
+  @Prop({ required: true, trim: true })
+  firstName: string;
+
+  @Prop({ required: true, trim: true })
+  lastName: string;
+
+  @Prop({ type: String })
+  passengerType?: string;
+}
+
+export const FlightBookingPassengerSchema =
+  SchemaFactory.createForClass(FlightBookingPassenger);
+
 @Schema({ timestamps: true })
 export class FlightBooking {
   @Prop({
@@ -59,6 +90,17 @@ export class FlightBooking {
   /** Set when the booking is Confirmed (FLT-23). */
   @Prop({ type: String, default: null })
   bookingReference: string | null;
+  @Prop({
+  type: [FlightBookingSegmentSchema],
+  default: undefined,
+})
+segments?: FlightBookingSegment[];
+
+@Prop({
+  type: [FlightBookingPassengerSchema],
+  default: undefined,
+})
+passengers?: FlightBookingPassenger[];
 
   createdAt?: Date;
   updatedAt?: Date;
@@ -71,3 +113,7 @@ FlightBookingSchema.index(
   BOOKING_REFERENCE_INDEX_OPTIONS,
 );
 FlightBookingSchema.index({ createdAt: -1 });
+
+FlightBookingSchema.index({
+  'segments.flightId': 1,
+});

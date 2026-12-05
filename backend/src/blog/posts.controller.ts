@@ -1,8 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFiles,
@@ -16,7 +18,8 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-
+import { UpdatePostDto } from './dto/update-post.dto';
+import { ListOwnPostsQueryDto } from './dto/list-own-posts-query.dto';
 import type { AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -65,7 +68,19 @@ export class PostsController {
   ) {
     return this.posts.listPublished(query, viewer);
   }
-
+@Get('mine')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('registeredUser')
+@ApiCookieAuth('access_token')
+@ApiOperation({
+  summary: 'View your own blog posts (BLG-03)',
+})
+listMine(
+  @Query() query: ListOwnPostsQueryDto,
+  @CurrentUser() user: AuthUser,
+) {
+  return this.posts.listMine(user, query);
+}
   @Get(':id')
   @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({
@@ -74,4 +89,32 @@ export class PostsController {
   findOne(@Param('id') id: string, @CurrentUser() viewer: AuthUser | null) {
     return this.posts.findOne(id, viewer);
   }
+  @Patch(':id')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('registeredUser')
+@ApiCookieAuth('access_token')
+@ApiOperation({
+  summary: 'Update your own blog post (BLG-04)',
+})
+update(
+  @Param('id') id: string,
+  @Body() dto: UpdatePostDto,
+  @CurrentUser() user: AuthUser,
+) {
+  return this.posts.update(id, user, dto);
+}
+
+@Delete(':id')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('registeredUser')
+@ApiCookieAuth('access_token')
+@ApiOperation({
+  summary: 'Delete your own blog post (BLG-04)',
+})
+remove(
+  @Param('id') id: string,
+  @CurrentUser() user: AuthUser,
+) {
+  return this.posts.remove(id, user);
+}
 }

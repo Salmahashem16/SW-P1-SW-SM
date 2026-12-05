@@ -404,3 +404,22 @@ finished stays Completed so they can be reviewed (GEN-11, HTL-23).
 A dev-only test-confirm endpoint stands in for the payment webhook
 until PAY-01 is merged. Verified with build, lint and unit tests.
 ================================================
+Date: 2026-12-05
+Student: Lina Abdelhamid (Member 3 - Flights Module)
+Tool: ChatGPT
+Related Requirement: FLT-29
+
+Prompt:
+Help me implement flight booking management and passenger CSV export using the existing NestJS Flights module and MongoDB booking schema.
+
+How the output was used:
+- Extended the flight booking schema to support flight segments and passenger details.
+- Implemented flight booking overview and passenger CSV export endpoints.
+- Enforced airline moderator authorization and airline ownership validation.
+- Implemented CSV escaping and spreadsheet formula injection protection.
+- Created Jest unit tests using mocked flight and booking data.
+- Verified compilation and endpoint availability through Swagger.
+
+Integration limitation:
+Full database integration depends on Member 5's booking creation implementation and agreement on the shared booking schema.
+================================================

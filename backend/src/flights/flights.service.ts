@@ -1050,6 +1050,128 @@ async cancelFlight(
   return cancelled;
 }
 
+async getFlightBookings(
+  flightId: string,
+  user: AuthUser,
+) {
+  const flight = await this.getOwnedFlight(
+    flightId,
+    user,
+  );
+
+  const bookings = await this.flightBookingModel
+    .find({
+      airlineId: flight.airlineId,
+      'segments.flightId': flight._id,
+    })
+    .select(
+      'bookingReference status totalAmount currency segments passengers createdAt',
+    )
+    .sort({ createdAt: -1 })
+    .lean()
+    .exec();
+
+  return bookings.map((booking) => ({
+    id: booking._id,
+    bookingReference: booking.bookingReference,
+    status: booking.status,
+    totalAmount: booking.totalAmount,
+    currency: booking.currency,
+    createdAt: booking.createdAt,
+    passengerCount: booking.passengers?.length ?? 0,
+    cabinClass: booking.segments?.find(
+      (segment) =>
+        segment.flightId.toString() === flightId,
+    )?.cabinClass,
+  }));
+}
+
+async exportFlightPassengers(
+  flightId: string,
+  user: AuthUser,
+): Promise<string> {
+  const flight = await this.getOwnedFlight(
+    flightId,
+    user,
+  );
+
+  const bookings = await this.flightBookingModel
+    .find({
+      airlineId: flight.airlineId,
+      'segments.flightId': flight._id,
+      status: 'confirmed',
+    })
+    .select('bookingReference segments passengers')
+    .lean()
+    .exec();
+
+  const rows: string[][] = [
+    [
+      'Booking Reference',
+      'First Name',
+      'Last Name',
+      'Passenger Type',
+      'Cabin Class',
+    ],
+  ];
+
+  for (const booking of bookings) {
+    const segment = booking.segments?.find(
+      (item) =>
+        item.flightId.toString() === flightId,
+    );
+
+    for (const passenger of booking.passengers ?? []) {
+      rows.push([
+        booking.bookingReference ?? '',
+        passenger.firstName,
+        passenger.lastName,
+        passenger.passengerType ?? '',
+        segment?.cabinClass ?? '',
+      ]);
+    }
+  }
+
+  return rows
+    .map((row) =>
+      row.map((value) => this.escapeCsv(value)).join(','),
+    )
+    .join('\r\n');
+}
+private async getOwnedFlight(
+  flightId: string,
+  user: AuthUser,
+) {
+  if (!Types.ObjectId.isValid(flightId)) {
+    throw new NotFoundException('Flight not found');
+  }
+
+  const flight = await this.flightModel
+    .findById(flightId)
+    .exec();
+
+  if (!flight) {
+    throw new NotFoundException('Flight not found');
+  }
+
+  this.assertAirlineOwnership(
+    user,
+    flight.airlineId.toString(),
+  );
+
+  return flight;
+}
+
+private escapeCsv(value: unknown): string {
+  let text = String(value ?? '');
+
+  // Prevent spreadsheet formula injection.
+  if (/^[\s]*[=+\-@]|^[\t\r\n]/.test(text)) {
+    text = "'" + text;
+  }
+
+  return `"${text.replace(/"/g, '""')}"`;
+}
   private assertAirlineOwnership(
     user: AuthUser,
     airlineId: string,

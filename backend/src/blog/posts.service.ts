@@ -1,8 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model, Types } from 'mongoose';
 import type { QueryFilter } from 'mongoose';
-
+import type { UpdatePostDto } from './dto/update-post.dto';
+import type { ListOwnPostsQueryDto } from './dto/list-own-posts-query.dto';
 import type { AuthUser } from '../auth/auth.types';
 import type { UploadedImage } from '../common/uploads/image-upload';
 import { ImageStorageService } from '../common/uploads/image-storage.service';
@@ -168,4 +173,134 @@ export class PostsService {
       isAuthor,
     };
   }
+  /** BLG-03: List the authenticated user's own posts. */
+async listMine(
+  user: AuthUser,
+  query: ListOwnPostsQueryDto,
+) {
+  const page = query.page ?? 1;
+  const limit = query.limit ?? 10;
+
+  const filter: QueryFilter<Post> = {
+    $and: [
+      { authorId: new Types.ObjectId(user.userId) },
+      ...(query.status ? [{ status: query.status }] : []),
+      visibleTo('post', user),
+    ],
+  };
+
+  const [posts, total] = await Promise.all([
+    this.postModel
+      .find(filter)
+      .sort({ updatedAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    this.postModel.countDocuments(filter),
+  ]);
+
+  return {
+    items: posts.map((post) => ({
+      id: post._id.toString(),
+      title: post.title,
+      excerpt: excerpt(post.body),
+      status: post.status,
+      tags: post.tags,
+      coverImage: post.images[0]?.url ?? null,
+      createdAt: post.createdAt,
+      updatedAt: post.updatedAt,
+      publishedAt: post.publishedAt,
+      likeCount: post.likeCount,
+      commentCount: post.commentCount,
+    })),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  };
+}
+/** BLG-04: Update a post belonging to the current user. */
+async update(
+  id: string,
+  user: AuthUser,
+  dto: UpdatePostDto,
+) {
+  if (!isValidObjectId(id)) {
+    throw new NotFoundException('Post not found');
+  }
+
+  const post = await this.postModel.findOne({
+    $and: [
+      {
+        _id: id,
+        authorId: new Types.ObjectId(user.userId),
+      },
+      visibleTo('post', user),
+    ],
+  }).exec();
+
+  if (!post) {
+    throw new NotFoundException('Post not found');
+  }
+
+  if (
+    dto.title === undefined &&
+    dto.body === undefined &&
+    dto.status === undefined
+  ) {
+    throw new BadRequestException(
+      'At least one field must be provided',
+    );
+  }
+
+  if (dto.title !== undefined) {
+    post.title = dto.title;
+  }
+
+  if (dto.body !== undefined) {
+    post.body = dto.body;
+  }
+
+  if (dto.status !== undefined) {
+    post.status = dto.status;
+
+    if (dto.status === 'published' && !post.publishedAt) {
+      post.publishedAt = new Date();
+    }
+  }
+
+  await post.save();
+
+  return this.findOne(id, user);
+}
+/** BLG-04: Delete a post belonging to the current user. */
+async remove(id: string, user: AuthUser) {
+  if (!isValidObjectId(id)) {
+    throw new NotFoundException('Post not found');
+  }
+
+  const post = await this.postModel
+    .findOneAndDelete({
+      $and: [
+        {
+          _id: id,
+          authorId: new Types.ObjectId(user.userId),
+        },
+        visibleTo('post', user),
+      ],
+    })
+    .exec();
+
+  if (!post) {
+    throw new NotFoundException('Post not found');
+  }
+
+  await this.images.removeAll(
+    post.images.map((image) => image.filename),
+  );
+
+  return {
+    message: 'Post deleted successfully',
+  };
+}
 }
