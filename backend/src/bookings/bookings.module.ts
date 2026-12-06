@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { UPCOMING_BOOKINGS_CHECKER } from '../users/upcoming-bookings.checker';
 import { BookingsUpcomingChecker } from './bookings-upcoming.checker';
+import { FlightCancellationService } from './flight-bookings/flight-cancellation.service';
 import {
   FlightBooking,
   FlightBookingSchema,
@@ -17,7 +18,8 @@ import {
  * (holds, payments, cancellations) here. MongooseModule is exported so the
  * admin module can read bookings (ACC-17).
  *
- * Global so UsersService gets the ACC-12 upcoming-bookings checker.
+ * Global so UsersService gets the ACC-12 upcoming-bookings checker and
+ * FlightsService gets FlightCancellationService (FLT-06).
  */
 @Global()
 @Module({
@@ -29,7 +31,8 @@ import {
   ],
   providers: [
     { provide: UPCOMING_BOOKINGS_CHECKER, useClass: BookingsUpcomingChecker },
+    FlightCancellationService,
   ],
-  exports: [MongooseModule, UPCOMING_BOOKINGS_CHECKER],
+  exports: [MongooseModule, UPCOMING_BOOKINGS_CHECKER, FlightCancellationService],
 })
 export class BookingsModule {}

@@ -213,12 +213,29 @@ updateCancellationPolicy(
   );
 }
 
+@Get('flights/:id/cancel-preview')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('airlineModerator')
+@ApiCookieAuth('access_token')
+@ApiOperation({
+  summary: 'Bookings and refunds affected if this flight is cancelled (FLT-06)',
+})
+previewFlightCancellation(
+  @Param('id') id: string,
+  @CurrentUser() user: AuthUser,
+) {
+  return this.flightsService.previewFlightCancellation(
+    id,
+    user,
+  );
+}
+
 @Post('flights/:id/cancel')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('airlineModerator')
 @ApiCookieAuth('access_token')
 @ApiOperation({
-  summary: 'Cancel flight (FLT-06)',
+  summary: 'Cancel flight; cancels its bookings with 100% refund and releases holds (FLT-06)',
 })
 cancelFlight(
   @Param('id') id: string,

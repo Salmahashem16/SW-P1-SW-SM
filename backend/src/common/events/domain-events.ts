@@ -50,6 +50,34 @@ export interface DomainEventMap {
     refundAmount: number;
     currency: string;
   };
+  /** FLT-23: flight booking paid and Confirmed (notify the user). */
+  'flightBooking.confirmed': {
+    bookingId: string;
+    userId: string;
+    airlineId: string;
+    bookingReference: string;
+    flightNumbers: string[];
+    departureAt: string;
+    passengerCount: number;
+    totalAmount: number;
+    currency: string;
+  };
+  /**
+   * FLT-06 (reason 'flightCancelled', 100% refund) and FLT-26 (reason
+   * 'user'). PAY-03 refunds refundAmount if > 0; GEN-01 notifies the user.
+   */
+  'flightBooking.cancelled': {
+    bookingId: string;
+    userId: string;
+    airlineId: string;
+    flightId: string | null;
+    flightNumber: string | null;
+    bookingReference: string | null;
+    paymentId: string | null;
+    reason: 'flightCancelled' | 'user';
+    refundAmount: number;
+    currency: string;
+  };
 }
 
 export type DomainEventName = keyof DomainEventMap;
