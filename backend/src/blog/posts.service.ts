@@ -16,8 +16,9 @@ import { LikesService } from './likes.service';
 import { canView, visibleTo } from '../moderation/moderation-fields.plugin';
 import type { CreatePostDto } from './dto/create-post.dto';
 import type { ListPostsQueryDto } from './dto/list-posts-query.dto';
+import { MAX_IMAGES_PER_ITEM } from '../common/uploads/image-upload';
 import { Post } from './schemas/post.schema';
-import type { PostDocument } from './schemas/post.schema';
+import type { PostDocument, PostImage } from './schemas/post.schema';
 
 const EXCERPT_LENGTH = 200;
 
@@ -33,6 +34,10 @@ function excerpt(body: string): string {
   return body.length <= EXCERPT_LENGTH
     ? body
     : `${body.slice(0, EXCERPT_LENGTH).trimEnd()}…`;
+}
+
+function toImageViews(images: PostImage[]) {
+  return images.map((image) => ({ id: image._id.toString(), url: image.url }));
 }
 
 function toAuthor(author: PostWithAuthor['authorId']) {
@@ -253,7 +258,8 @@ async update(
   if (
     dto.title === undefined &&
     dto.body === undefined &&
-    dto.status === undefined
+    dto.status === undefined &&
+    dto.tags === undefined
   ) {
     throw new BadRequestException(
       'At least one field must be provided',
@@ -268,6 +274,11 @@ async update(
     post.body = dto.body;
   }
 
+  // BLG-08: already normalised and limited by UpdatePostDto.
+  if (dto.tags !== undefined) {
+    post.tags = dto.tags;
+  }
+
   if (dto.status !== undefined) {
     post.status = dto.status;
 
@@ -280,6 +291,108 @@ async update(
 
   return this.findOne(id, user);
 }
+/**
+ * BLG-10: attach images to your own post (draft or published) under GEN-08:
+ * JPG/PNG, max 5 MB each, max 5 per post in total. The limit is checked in
+ * the same update that adds the images, so parallel uploads can't exceed it.
+ */
+async addImages(id: string, user: AuthUser, files: UploadedImage[]) {
+  const post = await this.findOwnPost(id, user);
+
+  // Validates every file before writing any (400 for a bad file).
+  const saved = await this.images.saveAll(files);
+  const newImages = saved.map((image) => ({
+    _id: new Types.ObjectId(),
+    ...image,
+  }));
+
+  const updated = await this.postModel
+    .findOneAndUpdate(
+      {
+        _id: post._id,
+        authorId: post.authorId,
+        $expr: {
+          $lte: [
+            { $add: [{ $size: '$images' }, newImages.length] },
+            MAX_IMAGES_PER_ITEM,
+          ],
+        },
+      },
+      { $push: { images: { $each: newImages } } },
+      { returnDocument: 'after' },
+    )
+    .lean<Post>()
+    .exec();
+
+  if (!updated) {
+    await this.images.removeAll(saved.map((image) => image.filename));
+    throw new BadRequestException(
+      `A post can have at most ${MAX_IMAGES_PER_ITEM} images`,
+    );
+  }
+
+  return { images: toImageViews(updated.images) };
+}
+
+/** BLG-10: remove one image from your own post and delete its file. */
+async removeImage(id: string, imageId: string, user: AuthUser) {
+  const post = await this.findOwnPost(id, user);
+
+  if (!isValidObjectId(imageId)) {
+    throw new NotFoundException('Image not found');
+  }
+
+  const imageOid = new Types.ObjectId(imageId);
+  const before = await this.postModel
+    .findOneAndUpdate(
+      { _id: post._id, authorId: post.authorId, 'images._id': imageOid },
+      { $pull: { images: { _id: imageOid } } },
+      { returnDocument: 'before' },
+    )
+    .lean<Post>()
+    .exec();
+
+  if (!before) {
+    throw new NotFoundException('Image not found');
+  }
+
+  const removed = before.images.find((image) => image._id.equals(imageOid));
+  if (removed) {
+    await this.images.remove(removed.filename);
+  }
+
+  return {
+    message: 'Image removed',
+    images: toImageViews(
+      before.images.filter((image) => !image._id.equals(imageOid)),
+    ),
+  };
+}
+
+/** Your own post, including drafts; hidden posts follow GEN-10. */
+private async findOwnPost(id: string, user: AuthUser) {
+  if (!isValidObjectId(id)) {
+    throw new NotFoundException('Post not found');
+  }
+
+  const post = await this.postModel
+    .findOne({
+      $and: [
+        { _id: id, authorId: new Types.ObjectId(user.userId) },
+        visibleTo('post', user),
+      ],
+    })
+    .select('_id authorId')
+    .lean<Pick<Post, '_id' | 'authorId'>>()
+    .exec();
+
+  if (!post) {
+    throw new NotFoundException('Post not found');
+  }
+
+  return post;
+}
+
 /** BLG-04: Delete a post belonging to the current user. */
 async remove(id: string, user: AuthUser) {
   if (!isValidObjectId(id)) {

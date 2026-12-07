@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import {
+  ApiBody,
   ApiConsumes,
   ApiCookieAuth,
   ApiOperation,
@@ -27,6 +28,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import {
+  imagesApiBody,
   imageUploadOptions,
   MAX_IMAGES_PER_ITEM,
 } from '../common/uploads/image-upload';
@@ -103,6 +105,40 @@ update(
 ) {
   return this.posts.update(id, user, dto);
 }
+
+  @Post(':id/images')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('registeredUser')
+  @ApiCookieAuth('access_token')
+  @UseInterceptors(
+    FilesInterceptor('images', MAX_IMAGES_PER_ITEM, imageUploadOptions),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(imagesApiBody('images'))
+  @ApiOperation({
+    summary:
+      'Attach images to your own post: JPG/PNG, max 5 MB each, max 5 per post (BLG-10, GEN-08)',
+  })
+  addImages(
+    @Param('id') id: string,
+    @UploadedFiles() files: UploadedImage[] | undefined,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.posts.addImages(id, user, files ?? []);
+  }
+
+  @Delete(':id/images/:imageId')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('registeredUser')
+  @ApiCookieAuth('access_token')
+  @ApiOperation({ summary: 'Remove an image from your own post (BLG-10)' })
+  removeImage(
+    @Param('id') id: string,
+    @Param('imageId') imageId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.posts.removeImage(id, imageId, user);
+  }
 
 @Delete(':id')
 @UseGuards(JwtAuthGuard, RolesGuard)
