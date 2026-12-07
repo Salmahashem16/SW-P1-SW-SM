@@ -3,12 +3,16 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { UploadsModule } from '../common/uploads/uploads.module';
 import { ModerationModule } from '../moderation/moderation.module';
-import { CommentsController } from './comments.controller';
+import {
+  CommentsController,
+  OwnCommentsController,
+} from './comments.controller';
 import { CommentsService } from './comments.service';
 import { LikesController } from './likes.controller';
 import { LikesService } from './likes.service';
 import { PostsController } from './posts.controller';
 import { PostsService } from './posts.service';
+import { TagsController } from './tags.controller';
 import { Comment, CommentSchema } from './schemas/comment.schema';
 import { PostLike, PostLikeSchema } from './schemas/post-like.schema';
 import { Post, PostSchema } from './schemas/post.schema';
@@ -25,7 +29,13 @@ import { Post, PostSchema } from './schemas/post.schema';
     // CommentsService registers the comment delete handler (GEN-10).
     ModerationModule,
   ],
-  controllers: [PostsController, CommentsController, LikesController],
+  controllers: [
+    PostsController,
+    CommentsController,
+    OwnCommentsController,
+    LikesController,
+    TagsController,
+  ],
   providers: [PostsService, CommentsService, LikesService],
   exports: [MongooseModule],
 })
