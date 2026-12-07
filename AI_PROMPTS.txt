@@ -423,7 +423,31 @@ How the output was used:
 Integration limitation:
 Full database integration depends on Member 5's booking creation implementation and agreement on the shared booking schema.
 ================================================
-================================================
+Date: 2026-12-06
+Student: Mohamed Mahmoud (Member 5 - Bookings)
+Tool: Claude Code
+Related Requirement: FLT-06, FLT-29, FLT-12, FLT-19, FLT-22, FLT-23, PAY-03, GEN-11
+
+Prompt:
+Add flight segments (flightId, cabinClass) and passenger details
+(firstName, lastName, passengerType) to my flight booking implementation,
+populate them whenever a flight booking is created, and handle affected
+bookings and refunds when a flight is cancelled, so FLT-06 and FLT-29 work.
+
+How the output was used:
+Reviewed and committed the flight-bookings module: POST /api/flight-bookings
+creates a 10-minute Pending Payment hold for a one-way or round-trip booking
+with one segment per flight (flightId, cabinClass, fare snapshot) and every
+passenger (name, type checked against date of birth, ID number); seats are
+counted from Confirmed bookings and live holds per cabin, with a
+write-then-verify race check. A dev-only test-confirm endpoint gives a FLT-
+reference until PAY-01 is merged. FLT-06 now uses FlightCancellationService:
+Confirmed bookings on the cancelled flight become Cancelled with a 100%
+refund (refundStatus pending for PAY-03), pending holds are released, and a
+flightBooking.cancelled event is emitted for notifications; a cancel-preview
+endpoint shows the impact first. FLT-29 queries match bookings by segment
+flight so round-trip return flights on another airline are included.
+Verified with build, lint and unit tests.
 Date: 2026-12-05
 Student: Eyad Elsady (Member 4 - Blog)
 Tool: Claude Code (Claude Opus 5.5)
@@ -444,8 +468,6 @@ blog files: registering the new models, filling the post page's comment
 list that BLG-01 had left as a placeholder, and removing a post's comments
 and likes when the post is deleted (BLG-04). Reviewed and approved the
 plan, then created the branch feature/BLG-05-06-comments-likes.
-================================================
-================================================
 Date: 2026-12-05
 Student: Eyad Elsady (Member 4 - Blog)
 Tool: Claude Code (Claude Opus 5.5)

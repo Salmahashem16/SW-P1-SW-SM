@@ -23,6 +23,7 @@ import { UpdateCabinDto } from './dto/update-cabin.dto';
 import { UpdateBaggagePolicyDto } from './dto/update-baggage-policy.dto';
 import { FlightBooking } from '../bookings/schemas/flight-booking.schema';
 import { SearchFlightsDto } from './dto/search-flights.dto';
+import { FlightCancellationService } from '../bookings/flight-bookings/flight-cancellation.service';
 
 @Injectable()
 export class FlightsService {
@@ -37,6 +38,7 @@ export class FlightsService {
     private readonly flightModel: Model<Flight>,
     @InjectModel(FlightBooking.name)
     private readonly flightBookingModel: Model<FlightBooking>,
+    private readonly flightCancellations: FlightCancellationService,
   ) {}
 
   async getAirports() {
@@ -1010,19 +1012,6 @@ async cancelFlight(
     );
   }
 
-  // Temporary safety check until bookings include flight references.
-  // This checks the entire airline, not the specific flight.
-  const activeBookings = await this.flightBookingModel.exists({
-    airlineId: flight.airlineId,
-    status: { $in: ['pendingPayment', 'confirmed'] },
-  });
-
-  if (activeBookings) {
-    throw new ConflictException(
-      'Cancellation is temporarily blocked because this airline has active bookings',
-    );
-  }
-
   const cancelled = await this.flightModel
     .findOneAndUpdate(
       {
@@ -1047,7 +1036,27 @@ async cancelFlight(
     );
   }
 
-  return cancelled;
+  // FLT-06: Confirmed bookings on this flight become Cancelled with a 100%
+  // refund (PAY-03), pending holds are released, passengers are notified.
+  const affectedBookings =
+    await this.flightCancellations.cancelBookingsForFlight(cancelled._id);
+
+  return { ...cancelled.toObject(), affectedBookings };
+}
+
+/** FLT-06: what cancelling this flight would do, shown before confirming. */
+async previewFlightCancellation(
+  flightId: string,
+  user: AuthUser,
+) {
+  const flight = await this.getOwnedFlight(flightId, user);
+
+  return {
+    flightId: String(flight._id),
+    flightNumber: flight.flightNumber,
+    status: flight.status,
+    ...(await this.flightCancellations.previewImpact(flight._id)),
+  };
 }
 
 async getFlightBookings(
@@ -1061,7 +1070,6 @@ async getFlightBookings(
 
   const bookings = await this.flightBookingModel
     .find({
-      airlineId: flight.airlineId,
       'segments.flightId': flight._id,
     })
     .select(
@@ -1097,7 +1105,6 @@ async exportFlightPassengers(
 
   const bookings = await this.flightBookingModel
     .find({
-      airlineId: flight.airlineId,
       'segments.flightId': flight._id,
       status: 'confirmed',
     })

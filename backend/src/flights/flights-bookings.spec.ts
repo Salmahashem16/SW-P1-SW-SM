@@ -56,6 +56,7 @@ describe('FLT-29', () => {
     {} as never,
     flightModel as never,
     bookingModel as never,
+    {} as never,
   );
 
   it('returns flight bookings', async () => {
@@ -82,7 +83,6 @@ describe('FLT-29', () => {
     expect(csv).toContain('Economy');
 
     expect(bookingModel.find).toHaveBeenLastCalledWith({
-      airlineId,
       'segments.flightId': flightId,
       status: 'confirmed',
     });

@@ -10,6 +10,7 @@ import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { AuthModule } from './auth/auth.module';
 import { BlogModule } from './blog/blog.module';
 import { BookingsModule } from './bookings/bookings.module';
+import { FlightBookingsModule } from './bookings/flight-bookings/flight-bookings.module';
 import { HotelBookingsModule } from './bookings/hotel-bookings/hotel-bookings.module';
 import { DomainEventsModule } from './common/events/domain-events';
 import { FlightsModule } from './flights/flights.module';
@@ -50,6 +51,7 @@ import { ItinerariesModule } from './itineraries/itineraries.module';
     HotelsModule,
     BookingsModule,
     HotelBookingsModule,
+    FlightBookingsModule,
     AuditLogsModule,
     AdminModule,
     ModerationModule,
