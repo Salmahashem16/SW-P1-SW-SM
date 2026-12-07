@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { isValidObjectId, Model, Types } from 'mongoose';
 import type { QueryFilter } from 'mongoose';
 
 import type { AuthUser } from '../auth/auth.types';
@@ -8,6 +8,7 @@ import type { PaginationQueryDto } from '../common/pagination-query.dto';
 import { ContentModerationService } from '../moderation/content-moderation.service';
 import { visibleTo } from '../moderation/moderation-fields.plugin';
 import type { CreateCommentDto } from './dto/create-comment.dto';
+import type { UpdateCommentDto } from './dto/update-comment.dto';
 import { findPublishedPost } from './post-access';
 import { Comment } from './schemas/comment.schema';
 import { Post } from './schemas/post.schema';
@@ -124,6 +125,62 @@ export class CommentsService {
       limit,
       totalPages: Math.ceil(total / limit),
     };
+  }
+
+  /**
+   * BLG-07: edit your own comment. The post must still be published and
+   * visible to you. Someone else's comment gives 404 (not 403), so comment
+   * ids can't be probed.
+   */
+  async update(user: AuthUser, id: string, dto: UpdateCommentDto) {
+    const comment = await this.findOwnComment(user, id);
+    await findPublishedPost(this.postModel, comment.postId.toString(), user);
+
+    const updated = await this.commentModel
+      .findOneAndUpdate(
+        { _id: comment._id, authorId: comment.authorId },
+        { $set: { body: dto.body } },
+        { returnDocument: 'after', runValidators: true },
+      )
+      .populate('authorId', 'name')
+      .lean<CommentWithAuthor>()
+      .exec();
+
+    if (!updated) {
+      // Deleted between the read and the write.
+      throw new NotFoundException('Comment not found');
+    }
+
+    return toView(updated, user);
+  }
+
+  /**
+   * BLG-07: delete your own comment. Works even if the post was since moved
+   * back to draft, so users can always remove what they wrote.
+   */
+  async remove(user: AuthUser, id: string) {
+    const comment = await this.findOwnComment(user, id);
+    await this.removeById(comment._id.toString());
+
+    return { message: 'Comment deleted' };
+  }
+
+  private async findOwnComment(user: AuthUser, id: string) {
+    if (!isValidObjectId(id)) {
+      throw new NotFoundException('Comment not found');
+    }
+
+    const comment = await this.commentModel
+      .findOne({ _id: id, authorId: new Types.ObjectId(user.userId) })
+      .select('_id postId authorId')
+      .lean<Pick<Comment, '_id' | 'postId' | 'authorId'>>()
+      .exec();
+
+    if (!comment) {
+      throw new NotFoundException('Comment not found');
+    }
+
+    return comment;
   }
 
   /** Deletes one comment and lowers its post's comment count. */
