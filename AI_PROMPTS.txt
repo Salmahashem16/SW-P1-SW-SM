@@ -448,4 +448,46 @@ flightBooking.cancelled event is emitted for notifications; a cancel-preview
 endpoint shows the impact first. FLT-29 queries match bookings by segment
 flight so round-trip return flights on another airline are included.
 Verified with build, lint and unit tests.
+Date: 2026-12-05
+Student: Eyad Elsady (Member 4 - Blog)
+Tool: Claude Code (Claude Opus 5.5)
+Related Requirement: BLG-05, BLG-06
+
+Prompt:
+My blog requirements are BLG-05 (comments) and BLG-06 (likes). Using the
+requirements workbook and the blog code already merged for BLG-01 to
+BLG-04, propose an implementation plan on a dedicated branch from develop.
+List every file you would create or change, flag any edits to files owned
+by other members, and do not write code until I approve the plan.
+
+How the output was used:
+Received a plan covering the data models, endpoints, validation rules and
+access rules for both requirements, aligned with the existing moderation
+(GEN-10) conventions. It identified the small changes needed in the shared
+blog files: registering the new models, filling the post page's comment
+list that BLG-01 had left as a placeholder, and removing a post's comments
+and likes when the post is deleted (BLG-04). Reviewed and approved the
+plan, then created the branch feature/BLG-05-06-comments-likes.
+Date: 2026-12-05
+Student: Eyad Elsady (Member 4 - Blog)
+Tool: Claude Code (Claude Opus 5.5)
+Related Requirement: BLG-05, BLG-06, BLG-02, BLG-04, GEN-10
+
+Prompt:
+Implement the approved plan for BLG-05 and BLG-06, add unit tests, and
+verify the endpoints against the running API using temporary test
+accounts. Delete all test data afterwards.
+
+How the output was used:
+Reviewed and committed the implementation. BLG-05: registered users can
+comment on published posts (required, trimmed, at most 500 characters);
+comments are listed oldest first with pagination, and hidden comments
+follow GEN-10. BLG-06: registered users can like a published post once and
+remove the like; a unique index prevents duplicate likes under concurrent
+requests, and the like count is updated only when a like is actually added
+or removed. The post page (BLG-02) now shows the first page of comments and
+whether the viewer has liked the post, and deleting a post (BLG-04) also
+deletes its comments and likes. Verified with the build, lint, 21 unit
+tests and 32 end-to-end checks against the running API; all test accounts
+and data were deleted afterwards.
 ================================================
