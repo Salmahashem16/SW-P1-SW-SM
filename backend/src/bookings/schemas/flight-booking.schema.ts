@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
-
+import type { Airline } from '../../flights/schemas/airline.schema';
 import {
   BOOKING_REFERENCE_INDEX_OPTIONS,
   BOOKING_STATUSES,
@@ -57,7 +57,16 @@ export class FlightBookingSegment {
   /** Fares of all passengers on this segment (infants pay 10%). */
   @Prop({ type: Number, min: 0 })
   subtotal?: number;
+
+  /** PAY-02 / FLT-26: cancellation policy at booking time. */
+@Prop({ type: MongooseSchema.Types.Mixed, default: undefined })
+cancellationPolicy?: Airline['cancellationPolicy'];
+
+@Prop({ type: MongooseSchema.Types.Mixed, default: null })
+baggagePolicy?: Airline['baggagePolicy'];
 }
+
+
 
 export const FlightBookingSegmentSchema =
   SchemaFactory.createForClass(FlightBookingSegment);
@@ -152,6 +161,10 @@ export class FlightBooking {
   /** FLT-22: end of the Pending Payment hold; null once Confirmed. */
   @Prop({ type: Date, default: null, index: true })
   holdExpiresAt: Date | null;
+
+/** PAY-02: payment is blocked until the policies are accepted. */
+@Prop({ type: Date, default: null })
+policiesAcceptedAt: Date | null;
 
   /** PAY-01: id of the verified payment (e.g. Stripe PaymentIntent). */
   @Prop({ type: String, default: null })

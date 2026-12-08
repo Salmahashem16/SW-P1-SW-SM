@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  NotFoundException,
   Param,
   Post,
   Query,
@@ -15,7 +14,6 @@ import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
-import { TestConfirmPaymentDto } from '../hotel-bookings/dto/hotel-booking.dto';
 import {
   CreateFlightBookingDto,
   ListMyFlightBookingsQueryDto,
@@ -52,25 +50,16 @@ export class FlightBookingsController {
   getOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.bookings.getOne(user, id);
   }
+@Post(':id/cancel')
+@Roles('registeredUser')
+@ApiOperation({
+  summary: 'Cancel a flight booking (FLT-26)',
+})
+cancel(
+  @Param('id') id: string,
+  @CurrentUser() user: AuthUser,
+) {
+  return this.bookings.cancel(user, id);
+}
 
-  /**
-   * Development only, until the shared payment service (PAY-01) is merged:
-   * stands in for its verified-payment callback. Disabled in production.
-   */
-  @Post(':id/test-confirm-payment')
-  @Roles('registeredUser')
-  @ApiOperation({
-    summary: 'DEV ONLY: simulate a verified payment and confirm the booking (FLT-23)',
-  })
-  async testConfirm(
-    @Param('id') id: string,
-    @Body() dto: TestConfirmPaymentDto,
-    @CurrentUser() user: AuthUser,
-  ) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new NotFoundException();
-    }
-    await this.bookings.getPayable(user, id);
-    return this.bookings.confirmPayment(id, dto.paymentId ?? `test_${Date.now()}`);
-  }
 }
