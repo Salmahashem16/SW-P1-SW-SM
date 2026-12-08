@@ -402,17 +402,32 @@ export class HotelBookingsService {
   /** PAY-03: the payment service reports the refund outcome. */
   async recordRefund(bookingId: string, status: RefundStatus, refundId: string | null) {
     const id = toObjectId(bookingId, 'Reservation');
-    const updated = await this.bookingModel
+    const before = await this.bookingModel
       .findOneAndUpdate(
         { _id: id, status: 'cancelled' },
         { $set: { refundStatus: status, refundId } },
-        { returnDocument: 'after' },
+        // 'before', so a repeated report of the same refund notifies only once.
+        { returnDocument: 'before' },
       )
       .lean<BookingDoc>()
       .exec();
-    if (!updated) {
+    if (!before) {
       throw new NotFoundException('Cancelled reservation not found');
     }
+    const updated = { ...before, refundStatus: status, refundId };
+
+    // GEN-01: tell the user once the money has actually been refunded.
+    if (status === 'refunded' && before.refundStatus !== 'refunded') {
+      void this.events.emit('booking.refunded', {
+        bookingType: 'hotel',
+        bookingId: String(before._id),
+        userId: String(before.userId),
+        bookingReference: before.bookingReference,
+        amount: before.refundAmount ?? 0,
+        currency: before.currency,
+      });
+    }
+
     return this.toResponse(updated);
   }
 

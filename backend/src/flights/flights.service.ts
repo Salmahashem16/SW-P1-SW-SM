@@ -24,6 +24,7 @@ import { UpdateBaggagePolicyDto } from './dto/update-baggage-policy.dto';
 import { FlightBooking } from '../bookings/schemas/flight-booking.schema';
 import { SearchFlightsDto } from './dto/search-flights.dto';
 import { FlightCancellationService } from '../bookings/flight-bookings/flight-cancellation.service';
+import { DomainEvents } from '../common/events/domain-events';
 
 @Injectable()
 export class FlightsService {
@@ -39,6 +40,7 @@ export class FlightsService {
     @InjectModel(FlightBooking.name)
     private readonly flightBookingModel: Model<FlightBooking>,
     private readonly flightCancellations: FlightCancellationService,
+    private readonly events: DomainEvents,
   ) {}
 
   async getAirports() {
@@ -714,6 +716,14 @@ async updateFlight(
       );
     }
 
+    // FLT-05 / GEN-01: tell passengers with Confirmed bookings.
+    await this.notifyScheduleChange(
+      flight,
+      updated,
+      departureAirport,
+      arrivalAirport,
+    );
+
     return updated;
   } catch (error) {
     if (
@@ -730,6 +740,58 @@ async updateFlight(
     throw error;
   }
 }
+
+  /**
+   * FLT-05: "Any time change sends an in-app notification to passengers with
+   * Confirmed bookings." Times are shown in each airport's local time
+   * (GEN-06). Airports can't change once a flight has bookings, so the
+   * current airports are also the old ones for every booked passenger.
+   */
+  private async notifyScheduleChange(
+    before: { departureAt: Date; arrivalAt: Date },
+    after: { _id: Types.ObjectId; flightNumber: string; departureAt: Date; arrivalAt: Date },
+    departureAirport: { code: string; timeZone: string },
+    arrivalAirport: { code: string; timeZone: string },
+  ): Promise<void> {
+    const departureChanged =
+      before.departureAt.getTime() !== after.departureAt.getTime();
+    const arrivalChanged =
+      before.arrivalAt.getTime() !== after.arrivalAt.getTime();
+    if (!departureChanged && !arrivalChanged) {
+      return;
+    }
+
+    const userIds: Types.ObjectId[] = await this.flightBookingModel
+      .distinct('userId', {
+        'segments.flightId': after._id,
+        status: 'confirmed',
+      })
+      .exec();
+    if (userIds.length === 0) {
+      return;
+    }
+
+    const format = (date: Date, airport: { code: string; timeZone: string }) =>
+      `${new Intl.DateTimeFormat('en-GB', {
+        timeZone: airport.timeZone,
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(date)} (${airport.code} local time)`;
+
+    void this.events.emit('flight.scheduleChanged', {
+      flightId: after._id.toString(),
+      flightNumber: after.flightNumber,
+      userIds: userIds.map((id) => id.toString()),
+      oldDeparture: format(before.departureAt, departureAirport),
+      newDeparture: format(after.departureAt, departureAirport),
+      oldArrival: format(before.arrivalAt, arrivalAirport),
+      newArrival: format(after.arrivalAt, arrivalAirport),
+    });
+  }
 
   async addCabin(
     flightId: string,

@@ -57,6 +57,7 @@ describe('FLT-29', () => {
     flightModel as never,
     bookingModel as never,
     {} as never,
+    {} as never,
   );
 
   it('returns flight bookings', async () => {
