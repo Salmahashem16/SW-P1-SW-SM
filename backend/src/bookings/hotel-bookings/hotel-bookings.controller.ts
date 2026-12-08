@@ -86,26 +86,4 @@ export class HotelBookingsController {
   cancel(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.bookings.cancel(user, id);
   }
-
-  /**
-   * Development only, until the shared payment service (PAY-01) is merged:
-   * stands in for its verified-payment callback so HTL-17 can be shown in
-   * Swagger. Disabled when NODE_ENV=production.
-   */
-  @Post(':id/test-confirm-payment')
-  @Roles('registeredUser')
-  @ApiOperation({
-    summary: 'DEV ONLY: simulate a verified payment and confirm the reservation (HTL-17)',
-  })
-  async testConfirm(
-    @Param('id') id: string,
-    @Body() dto: TestConfirmPaymentDto,
-    @CurrentUser() user: AuthUser,
-  ) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new NotFoundException();
-    }
-    await this.bookings.getPayable(user, id);
-    return this.bookings.confirmPayment(id, dto.paymentId ?? `test_${Date.now()}`);
-  }
 }

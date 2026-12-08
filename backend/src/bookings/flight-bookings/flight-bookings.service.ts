@@ -111,6 +111,16 @@ export class FlightBookingsService {
           `Not enough ${cabinClass} seats left on flight ${flight.flightNumber}`,
         );
       }
+      const airline = await this.airlineModel
+          .findById(flight.airlineId)
+          .lean()
+          .exec();
+
+      if (!airline || !airline.cancellationPolicy) {
+        throw new ConflictException(
+          `Cancellation policy is unavailable for flight ${flight.flightNumber}`,
+        );
+      }
       segments.push({
         flightId: flight._id,
         cabinClass,
@@ -120,6 +130,8 @@ export class FlightBookingsService {
         arrivalAt: flight.arrivalAt,
         fare: cabin.price,
         subtotal: priceSegment(cabin.price, types),
+        cancellationPolicy: airline.cancellationPolicy,
+        baggagePolicy: airline.baggagePolicy,
       });
     }
 
@@ -206,26 +218,115 @@ export class FlightBookingsService {
   async getOne(user: AuthUser, id: string) {
     return this.toResponse(await this.findVisible(user, id, ['admin']));
   }
+  /** PAY-02: retrieve the policies applicable to the booking. */
+async getPolicies(user: AuthUser, id: string) {
+  const booking = await this.findVisible(user, id);
+
+  return {
+    bookingId: String(booking._id),
+    bookingType: 'flight' as const,
+    totalAmount: booking.totalAmount,
+    currency: booking.currency,
+    policiesAcceptedAt: booking.policiesAcceptedAt ?? null,
+    segments: (booking.segments ?? []).map((segment) => ({
+      flightId: String(segment.flightId),
+      flightNumber: segment.flightNumber ?? null,
+      airlineId: segment.airlineId
+        ? String(segment.airlineId)
+        : null,
+      departureAt: segment.departureAt ?? null,
+      cancellationPolicy: segment.cancellationPolicy ?? null,
+      baggagePolicy: segment.baggagePolicy ?? null,
+    })),
+  };
+}
+
+/** PAY-02: store policy acceptance with a timestamp. */
+async acceptPolicies(user: AuthUser, id: string) {
+  const booking = await this.findVisible(user, id);
+  const now = new Date();
+
+  if (
+    booking.status !== 'pendingPayment' ||
+    isFlightHoldExpired(booking)
+  ) {
+    throw new ConflictException(
+      'Booking is no longer awaiting payment',
+    );
+  }
+
+  if (
+    !booking.segments?.length ||
+    booking.segments.some((s) => !s.cancellationPolicy)
+  ) {
+    throw new ConflictException(
+      'Booking policies are unavailable. Please book again.',
+    );
+  }
+
+  const updated = await this.bookingModel
+    .findOneAndUpdate(
+      {
+        _id: booking._id,
+        status: 'pendingPayment',
+        holdExpiresAt: { $gt: now },
+      },
+      [
+        {
+          $set: {
+            policiesAcceptedAt: {
+              $ifNull: ['$policiesAcceptedAt', now],
+            },
+          },
+        },
+      ],
+      {
+        returnDocument: 'after',
+        updatePipeline: true,
+      },
+    )
+    .lean<BookingDoc>()
+    .exec();
+
+  if (!updated) {
+    throw new ConflictException(
+      'Booking is no longer awaiting payment',
+    );
+  }
+
+  return {
+    bookingId: String(updated._id),
+    policiesAcceptedAt: updated.policiesAcceptedAt,
+  };
+}
 
   /** For the payment service (PAY-01): what to charge. */
   async getPayable(user: AuthUser, id: string) {
-    const booking = await this.findVisible(user, id);
-    if (booking.status !== 'pendingPayment' || isFlightHoldExpired(booking)) {
-      throw new ConflictException(
-        isFlightHoldExpired(booking) || booking.status === 'expired'
-          ? 'The hold on these seats has expired. Please book again.'
-          : `Booking is ${booking.status}, not awaiting payment`,
-      );
-    }
-    return {
-      bookingId: String(booking._id),
-      bookingType: 'flight' as const,
-      userId: String(booking.userId),
-      amount: booking.totalAmount,
-      currency: booking.currency,
-      holdExpiresAt: booking.holdExpiresAt,
-    };
+  const booking = await this.findVisible(user, id);
+
+  if (booking.status !== 'pendingPayment' || isFlightHoldExpired(booking)) {
+    throw new ConflictException(
+      isFlightHoldExpired(booking) || booking.status === 'expired'
+        ? 'The hold on these seats has expired. Please book again.'
+        : `Booking is ${booking.status}, not awaiting payment`,
+    );
   }
+
+  if (!booking.policiesAcceptedAt) {
+    throw new BadRequestException(
+      'Accept the flight policies before paying',
+    );
+  }
+
+  return {
+    bookingId: String(booking._id),
+    bookingType: 'flight' as const,
+    userId: String(booking.userId),
+    amount: booking.totalAmount,
+    currency: booking.currency,
+    holdExpiresAt: booking.holdExpiresAt,
+  };
+}
 
   /**
    * FLT-23: called after the payment is verified. The held seats become
@@ -239,7 +340,12 @@ export class FlightBookingsService {
       try {
         const confirmed = await this.bookingModel
           .findOneAndUpdate(
-            { _id: id, status: 'pendingPayment', holdExpiresAt: { $gt: now } },
+            {
+              _id: id,
+              status: 'pendingPayment',
+              holdExpiresAt: { $gt: now },
+              policiesAcceptedAt: { $ne: null },
+            },
             {
               $set: {
                 status: 'confirmed',
@@ -311,6 +417,130 @@ export class FlightBookingsService {
         : `Booking is ${booking.status} and cannot be confirmed`,
     );
   }
+
+/** FLT-26: customer cancels a confirmed flight booking. */
+async cancel(user: AuthUser, id: string) {
+  const booking = await this.findVisible(user, id);
+  const now = new Date();
+
+  if (booking.status !== 'confirmed') {
+    throw new ConflictException(
+      'Only confirmed bookings can be cancelled',
+    );
+  }
+
+  if (!booking.segments?.length) {
+    throw new ConflictException(
+      'Booking segments are unavailable',
+    );
+  }
+
+  const flights = await this.flightModel
+    .find({
+      _id: {
+        $in: booking.segments.map((s) => s.flightId),
+      },
+    })
+    .lean()
+    .exec();
+
+  let refundAmount = 0;
+
+  for (const segment of booking.segments) {
+    const policy = segment.cancellationPolicy;
+
+    const flight = flights.find(
+      (f) => String(f._id) === String(segment.flightId),
+    );
+
+    if (!policy || !flight || segment.subtotal == null) {
+      throw new ConflictException(
+        'Cancellation policy or flight details unavailable',
+      );
+    }
+
+    if (flight.status !== 'Scheduled') {
+      throw new ConflictException(
+        'Flight is no longer eligible for customer cancellation',
+      );
+    }
+
+    const hoursBeforeDeparture =
+      (flight.departureAt.getTime() - now.getTime()) /
+      (1000 * 60 * 60);
+
+    if (
+      hoursBeforeDeparture <= 0 ||
+      hoursBeforeDeparture < policy.cancellationDeadlineHours
+    ) {
+      throw new ConflictException(
+        'The cancellation deadline has passed',
+      );
+    }
+
+    refundAmount +=
+      segment.subtotal * (policy.refundPercentage / 100);
+  }
+
+  refundAmount = Math.min(
+    booking.totalAmount,
+    Math.round(refundAmount * 100) / 100,
+  );
+
+  const refundPercentage =
+    booking.totalAmount > 0
+      ? Math.round(
+          (refundAmount / booking.totalAmount) * 10000,
+        ) / 100
+      : 0;
+
+  const cancelled = await this.bookingModel
+    .findOneAndUpdate(
+      {
+        _id: booking._id,
+        status: 'confirmed',
+      },
+      {
+        $set: {
+          status: 'cancelled',
+          cancelledAt: now,
+          cancellationReason: 'user',
+          refundPercentage,
+          refundAmount,
+          refundStatus: refundAmount > 0 ? 'pending' : 'none',
+        },
+      },
+      {
+        returnDocument: 'after',
+      },
+    )
+    .lean<BookingDoc>()
+    .exec();
+
+  if (!cancelled) {
+    throw new ConflictException(
+      'Booking is no longer eligible for cancellation',
+    );
+  }
+
+  void this.events.emit('flightBooking.cancelled', {
+    bookingId: String(cancelled._id),
+    userId: String(cancelled.userId),
+    airlineId: String(cancelled.airlineId),
+    flightId: cancelled.segments?.[0]
+      ? String(cancelled.segments[0].flightId)
+      : null,
+    flightNumber:
+      cancelled.segments?.[0]?.flightNumber ?? null,
+    bookingReference: cancelled.bookingReference,
+    paymentId: cancelled.paymentId,
+    reason: 'user',
+    refundAmount,
+    currency: cancelled.currency,
+  });
+
+  return this.toResponse(cancelled);
+}
 
   /** PAY-03: the payment service reports the refund outcome. */
   async recordRefund(bookingId: string, status: RefundStatus, refundId: string | null) {
@@ -435,6 +665,7 @@ export class FlightBookingsService {
       totalAmount: booking.totalAmount,
       currency: booking.currency,
       holdExpiresAt: booking.status === 'pendingPayment' ? booking.holdExpiresAt : null,
+      policiesAcceptedAt: booking.policiesAcceptedAt ?? null,
       paymentId: booking.paymentId ?? null,
       confirmedAt: booking.confirmedAt ?? null,
       cancelledAt: booking.cancelledAt ?? null,
