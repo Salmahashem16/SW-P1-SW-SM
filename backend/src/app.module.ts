@@ -16,6 +16,7 @@ import { DomainEventsModule } from './common/events/domain-events';
 import { FlightsModule } from './flights/flights.module';
 import { HotelsModule } from './hotels/hotels.module';
 import { ModerationModule } from './moderation/moderation.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { UsersModule } from './users/users.module';
 import { ItinerariesModule } from './itineraries/itineraries.module';
 
@@ -55,6 +56,7 @@ import { ItinerariesModule } from './itineraries/itineraries.module';
     AuditLogsModule,
     AdminModule,
     ModerationModule,
+    NotificationsModule,
     ItinerariesModule,
     BlogModule,
   ],

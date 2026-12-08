@@ -78,6 +78,29 @@ export interface DomainEventMap {
     refundAmount: number;
     currency: string;
   };
+  /**
+   * FLT-05: a Scheduled flight's departure or arrival time changed.
+   * userIds are the users with a Confirmed booking on it. Times are
+   * pre-formatted in each airport's local time (GEN-06).
+   */
+  'flight.scheduleChanged': {
+    flightId: string;
+    flightNumber: string;
+    userIds: string[];
+    oldDeparture: string;
+    newDeparture: string;
+    oldArrival: string;
+    newArrival: string;
+  };
+  /** PAY-03: the refund for a cancelled booking was paid out. */
+  'booking.refunded': {
+    bookingType: 'flight' | 'hotel';
+    bookingId: string;
+    userId: string;
+    bookingReference: string | null;
+    amount: number;
+    currency: string;
+  };
 }
 
 export type DomainEventName = keyof DomainEventMap;
