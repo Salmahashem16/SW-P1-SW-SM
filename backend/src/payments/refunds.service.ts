@@ -46,7 +46,7 @@ export class RefundsService
 
     private readonly flights: FlightBookingsService,
     private readonly hotels: HotelBookingsService,
-    private readonly refunds: RefundsService,
+    
   ) {}
 
   onModuleInit() {
