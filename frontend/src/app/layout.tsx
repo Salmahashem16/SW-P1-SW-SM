@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import "./globals.css";
 
 import { Providers } from "@/components/Providers";
@@ -25,7 +26,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           Skip to content
         </a>
         <Providers>
-          <Header />
+          {/* The header reads the URL (usePathname). Routes with a dynamic
+              segment, like /blog/[id], only know it at request time, so it
+              must stream inside Suspense (Cache Components). */}
+          <Suspense fallback={<div className="h-16 border-b border-border bg-white" aria-hidden />}>
+            <Header />
+          </Suspense>
           <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
             {children}
           </main>

@@ -1,7 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ReactNode } from "react";
 
 import { api, ApiError, PASSWORD_CHANGE_REQUIRED, SESSION_EXPIRED_EVENT } from "@/lib/api";
@@ -130,8 +139,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+const subscribeNothing = () => () => {};
+
+/**
+ * True once the calling component has hydrated. During hydration React uses
+ * the server value (false); components mounted later on the client get true
+ * straight away.
+ */
+function useHydrated(): boolean {
+  return useSyncExternalStore(subscribeNothing, () => true, () => false);
+}
+
 export function useAuth(): AuthState {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used inside <AuthProvider>");
-  return ctx;
+  const hydrated = useHydrated();
+  // The server always renders the "loading" state. Content that streams in
+  // later (inside <Suspense>, e.g. on /blog/[id]) can hydrate after
+  // /auth/me has already answered, so report "loading" until this component
+  // has hydrated; otherwise the HTML wouldn't match (React error #418).
+  return useMemo(
+    () => (hydrated ? ctx : { ...ctx, user: null, loading: true }),
+    [ctx, hydrated],
+  );
 }
