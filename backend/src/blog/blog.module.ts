@@ -3,6 +3,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { UploadsModule } from '../common/uploads/uploads.module';
 import { ModerationModule } from '../moderation/moderation.module';
+import { UsersModule } from '../users/users.module';
+import { AuthorsController } from './authors.controller';
 import {
   CommentsController,
   OwnCommentsController,
@@ -26,6 +28,8 @@ import { Post, PostSchema } from './schemas/post.schema';
       { name: PostLike.name, schema: PostLikeSchema },
     ]),
     UploadsModule,
+    // BLG-09 / BLG-12: the User model, for author-name search and author pages.
+    UsersModule,
     // CommentsService registers the comment delete handler (GEN-10).
     ModerationModule,
   ],
@@ -35,6 +39,7 @@ import { Post, PostSchema } from './schemas/post.schema';
     OwnCommentsController,
     LikesController,
     TagsController,
+    AuthorsController,
   ],
   providers: [PostsService, CommentsService, LikesService],
   exports: [MongooseModule],

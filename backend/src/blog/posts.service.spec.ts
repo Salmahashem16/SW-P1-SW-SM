@@ -63,6 +63,9 @@ describe('BLG-03 and BLG-04', () => {
       images as never,
       comments as never,
       likes as never,
+      // BLG-09 / BLG-12 dependencies, not under test here.
+      {} as never,
+      {} as never,
     );
 
     jest.spyOn(service, 'findOne').mockResolvedValue(
