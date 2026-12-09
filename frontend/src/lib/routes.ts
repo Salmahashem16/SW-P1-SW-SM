@@ -47,6 +47,17 @@ export const authorPath = (id: string) => `${ROUTES.blog}/authors/${id}`;
 /** BLG-08: clicking a tag lists the posts that have it. */
 export const tagPath = (tag: string) => `${ROUTES.blog}?tag=${encodeURIComponent(tag)}`;
 
+/** Member 4: hotel pages. Dates keep the searched stay on the hotel page (HTL-15). */
+export const hotelPath = (id: string, stay?: { checkIn?: string; checkOut?: string }) => {
+  const query = new URLSearchParams();
+  if (stay?.checkIn) query.set("checkIn", stay.checkIn);
+  if (stay?.checkOut) query.set("checkOut", stay.checkOut);
+  const qs = query.toString();
+  return `${ROUTES.hotels}/${id}${qs ? `?${qs}` : ""}`;
+};
+/** Member 4: admin creates a hotel (HTL-01). Lives under /admin for the admin guard. */
+export const adminNewHotelPath = "/admin/hotels/new";
+
 /** Where each role lands after logging in. */
 export function homeForRole(role: UserRole): string {
   switch (role) {
