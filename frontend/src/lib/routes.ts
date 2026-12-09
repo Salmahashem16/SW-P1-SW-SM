@@ -15,6 +15,8 @@ export const ROUTES = {
 
   // Member 2
   blog: "/blog",
+  blogNew: "/blog/new",
+  myPosts: "/blog/mine",
   // Member 3
   flights: "/flights",
   airlineDashboard: "/moderator/airline",
@@ -37,6 +39,13 @@ export const ROUTES = {
   // Member 2 (admin moderation, GEN-10)
   adminReports: "/admin/reports",
 } as const;
+
+/** Member 2: blog pages with an id or tag in the path. */
+export const postPath = (id: string) => `${ROUTES.blog}/${id}`;
+export const editPostPath = (id: string) => `${ROUTES.blog}/${id}/edit`;
+export const authorPath = (id: string) => `${ROUTES.blog}/authors/${id}`;
+/** BLG-08: clicking a tag lists the posts that have it. */
+export const tagPath = (tag: string) => `${ROUTES.blog}?tag=${encodeURIComponent(tag)}`;
 
 /** Where each role lands after logging in. */
 export function homeForRole(role: UserRole): string {

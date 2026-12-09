@@ -73,3 +73,29 @@ cookies just work and no CORS setup is needed.
 
 Session timeout (ACC-06): the backend ends sessions idle for 30 minutes; the
 `AuthProvider` also logs the user out after 30 minutes without activity.
+
+## Member 2 pages (blog & moderation)
+
+| Route | Requirement | Rendering |
+|---|---|---|
+| `/blog` | BLG-02 list, BLG-08 tag filter, BLG-09 search | Dynamic SSR (filters in the URL) |
+| `/blog/[id]` | BLG-02 post page; BLG-05/06/07 comments & likes; GEN-09 report | ISR (cached article) + Client Components (likes, comments, report) |
+| `/blog/new`, `/blog/[id]/edit` | BLG-01, BLG-04, BLG-08 tags, BLG-10 images | Dynamic SSR + Client Component editor |
+| `/blog/mine` | BLG-03, BLG-04 | Dynamic SSR |
+| `/blog/authors/[id]` | BLG-12 | ISR |
+| `/admin/reports` | GEN-09, GEN-10 | Dynamic SSR + Client Component actions |
+
+**How the ISR pages work (Cache Components):** `src/lib/blog-cache.ts` fetches the
+public post / author page *without cookies* inside `'use cache'` with
+`cacheLife('hours')` and a `cacheTag`. After an edit, delete or moderation
+action the client calls the `refreshBlogCache()` Server Action
+(`src/app/blog/actions.ts`), which runs `updateTag`, so the change shows at once.
+Drafts and hidden posts aren't public, so the post page falls back to
+`PrivatePost`, which loads them with the viewer's login (author / admin only).
+
+**For every member — dynamic routes (`[id]`):**
+- The root layout wraps `<Header />` in `<Suspense>`: it reads `usePathname()`,
+  which is only known at request time on dynamic routes.
+- `useAuth()` reports `loading: true` until the calling component has hydrated.
+  Streamed content can hydrate after `/auth/me` has answered; without this the
+  HTML wouldn't match (React error #418). Nothing to change in your code.
