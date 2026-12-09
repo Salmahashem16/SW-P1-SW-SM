@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { FlightsController } from './flights.controller';
 import { FlightsService } from './flights.service';
 import { FlightStatusJob } from './flight-status.job';
+import { UploadsModule } from '../common/uploads/uploads.module';
 
 import {
   Airline,
@@ -27,6 +28,7 @@ import {
 
 @Module({
   imports: [
+    UploadsModule,
     MongooseModule.forFeature([
       {
         name: Airline.name,

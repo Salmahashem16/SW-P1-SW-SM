@@ -3,10 +3,10 @@
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
 
 import { api, ApiError } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
+import AirlineLogoManagement from "@/components/airline/AirlineLogoManagement";
 
 import {
   CABIN_CLASSES,
@@ -36,19 +36,6 @@ function fieldValue(data: FormData, name: string) {
 
 function localTimeWithSeconds(value: string) {
   return value.length === 16 ? `${value}:00` : value;
-}
-
-function validLogo(value: string) {
-  if (value.startsWith("/") && !value.startsWith("//")) {
-    return true;
-  }
-
-  try {
-    const url = new URL(value);
-    return ["http:", "https:"].includes(url.protocol);
-  } catch {
-    return false;
-  }
 }
 
 function Field({
@@ -125,7 +112,12 @@ export default function AirlineManagement({
   return (
     <div className="space-y-8">
       <AirlineProfileForm
-        key={`${airline._id}:${airline.name}:${airline.code}:${airline.logo}`}
+        key={`${airline._id}:${airline.name}:${airline.code}`}
+        airline={airline}
+      />
+
+      <AirlineLogoManagement
+        key={`${airline._id}:${airline.logo}`}
         airline={airline}
       />
 
@@ -154,7 +146,6 @@ function AirlineProfileForm({
     await run(async () => {
       const name = fieldValue(data, "name");
       const code = fieldValue(data, "code").toUpperCase();
-      const logo = fieldValue(data, "logo");
 
       if (name.length < 2 || name.length > 100) {
         throw new Error(
@@ -168,16 +159,11 @@ function AirlineProfileForm({
         );
       }
 
-      if (logo && !validLogo(logo)) {
-        throw new Error("Please enter a valid logo URL.");
-      }
-
       await api(`/airlines/${airline._id}`, {
         method: "PATCH",
         body: {
           name,
           code,
-          ...(logo ? { logo } : {}),
         },
       });
     }, "Airline profile updated successfully.");
@@ -191,20 +177,9 @@ function AirlineProfileForm({
         </h2>
 
         <p className="mt-1 text-sm text-slate-500">
-          Update your airline information and logo.
+          Update your airline name and code.
         </p>
       </div>
-
-      {airline.logo && validLogo(airline.logo) && (
-        <Image
-          src={airline.logo}
-          alt={`${airline.name} logo`}
-          width={96}
-          height={96}
-          unoptimized
-          className="rounded-lg object-contain"
-        />
-      )}
 
       <form onSubmit={handleSubmit}>
         <fieldset disabled={busy} className="space-y-4">
@@ -232,20 +207,6 @@ function AirlineProfileForm({
               />
             </Field>
           </div>
-
-          <Field label="Airline logo URL">
-            <input
-              name="logo"
-              defaultValue={airline.logo ?? ""}
-              placeholder="https://example.com/logo.png"
-              className={inputStyle}
-            />
-          </Field>
-
-          <p className="text-xs text-slate-500">
-            Leave the logo field empty to keep your current
-            logo.
-          </p>
 
           <FormError message={error} />
 
@@ -412,8 +373,8 @@ function CreateFlightForm({
 
           <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">
             Enter each time using the local time zone of the
-selected airport. The backend converts these
-values to UTC automatically.
+            selected airport. The backend converts these
+            values to UTC automatically.
           </p>
 
           <FormError message={error} />
