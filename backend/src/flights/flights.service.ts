@@ -172,6 +172,48 @@ export class FlightsService {
     }
   }
 
+  // FLT-30: Automatically mark scheduled flights as departed.
+async markDepartedFlights(
+  now: Date = new Date(),
+): Promise<number> {
+  const result = await this.flightModel
+    .updateMany(
+      {
+        status: 'Scheduled',
+        departureAt: { $lte: now },
+      },
+      {
+        $set: {
+          status: 'Departed',
+        },
+      },
+    )
+    .exec();
+
+  return result.modifiedCount;
+}
+
+async getMyAirlineFlights(user: AuthUser) {
+  if (
+    user.role !== 'airlineModerator' ||
+    user.providerType !== 'airline' ||
+    !user.providerId ||
+    !Types.ObjectId.isValid(user.providerId)
+  ) {
+    throw new ForbiddenException(
+      'You are not assigned to an airline',
+    );
+  }
+
+  return this.flightModel
+    .find({
+      airlineId: user.providerId,
+    })
+    .sort({ departureAt: 1 })
+    .lean()
+    .exec();
+}
+
 async getFlightDetails(flightId: string) {
   if (!Types.ObjectId.isValid(flightId)) {
     throw new NotFoundException('Flight not found');
@@ -204,7 +246,10 @@ async getFlightDetails(flightId: string) {
     throw new NotFoundException('Flight not found');
   }
 
-  if (flight.status !== 'Scheduled') {
+  if (
+    flight.status !== 'Scheduled' ||
+    new Date(flight.departureAt).getTime() <= Date.now()
+  ) {
     throw new NotFoundException(
       'Flight is not available for booking',
     );
@@ -1068,17 +1113,21 @@ async cancelFlight(
     );
   }
 
-  if (flight.status !== 'Scheduled') {
-    throw new BadRequestException(
-      'Only Scheduled flights can be cancelled',
-    );
-  }
+  if (
+  flight.status !== 'Scheduled' ||
+  flight.departureAt.getTime() <= Date.now()
+) {
+  throw new BadRequestException(
+    'Only future Scheduled flights can be cancelled',
+  );
+}
 
   const cancelled = await this.flightModel
     .findOneAndUpdate(
       {
         _id: flightId,
         status: 'Scheduled',
+        departureAt: { $gt: new Date() },
       },
       {
         $set: {
