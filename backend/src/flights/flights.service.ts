@@ -25,6 +25,8 @@ import { FlightBooking } from '../bookings/schemas/flight-booking.schema';
 import { SearchFlightsDto } from './dto/search-flights.dto';
 import { FlightCancellationService } from '../bookings/flight-bookings/flight-cancellation.service';
 import { DomainEvents } from '../common/events/domain-events';
+import { ImageStorageService } from '../common/uploads/image-storage.service';
+import type { UploadedImage } from '../common/uploads/image-upload';
 
 @Injectable()
 export class FlightsService {
@@ -41,6 +43,7 @@ export class FlightsService {
     private readonly flightBookingModel: Model<FlightBooking>,
     private readonly flightCancellations: FlightCancellationService,
     private readonly events: DomainEvents,
+    private readonly imageStorage: ImageStorageService,
   ) {}
 
   async getAirports() {
@@ -172,6 +175,117 @@ export class FlightsService {
     }
   }
 
+  // FLT-01 / GEN-08: Upload or replace the airline logo.
+async uploadAirlineLogo(
+  id: string,
+  file: UploadedImage | undefined,
+  user: AuthUser,
+) {
+  if (!Types.ObjectId.isValid(id)) {
+    throw new NotFoundException('Airline not found');
+  }
+
+  this.assertAirlineOwnership(user, id);
+
+  await this.getAirline(id);
+
+  if (!file) {
+    throw new BadRequestException(
+      'Please select a logo image',
+    );
+  }
+
+  const [saved] = await this.imageStorage.saveAll([file]);
+
+  try {
+    return await this.updateAirline(
+      id,
+      {
+        logo: saved.url,
+      },
+      user,
+    );
+  } catch (error) {
+    await this.imageStorage.remove(saved.filename);
+    throw error;
+  }
+}
+
+// FLT-01: Remove the current airline logo.
+async removeAirlineLogo(
+  id: string,
+  user: AuthUser,
+) {
+  if (!Types.ObjectId.isValid(id)) {
+    throw new NotFoundException('Airline not found');
+  }
+
+  this.assertAirlineOwnership(user, id);
+
+  const airline = await this.airlineModel
+    .findByIdAndUpdate(
+      id,
+      {
+        $set: {
+          logo: null,
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+      },
+    )
+    .exec();
+
+  if (!airline) {
+    throw new NotFoundException('Airline not found');
+  }
+
+  return airline;
+}
+
+  // FLT-30: Automatically mark scheduled flights as departed.
+async markDepartedFlights(
+  now: Date = new Date(),
+): Promise<number> {
+  const result = await this.flightModel
+    .updateMany(
+      {
+        status: 'Scheduled',
+        departureAt: { $lte: now },
+      },
+      {
+        $set: {
+          status: 'Departed',
+        },
+      },
+    )
+    .exec();
+
+  return result.modifiedCount;
+}
+
+async getMyAirlineFlights(user: AuthUser) {
+  if (
+    user.role !== 'airlineModerator' ||
+    user.providerType !== 'airline' ||
+    !user.providerId ||
+    !Types.ObjectId.isValid(user.providerId)
+  ) {
+    throw new ForbiddenException(
+      'You are not assigned to an airline',
+    );
+  }
+
+  return this.flightModel
+    .find({
+      airlineId: user.providerId,
+    })
+    .sort({ departureAt: 1 })
+    .lean()
+    .exec();
+}
+
 async getFlightDetails(flightId: string) {
   if (!Types.ObjectId.isValid(flightId)) {
     throw new NotFoundException('Flight not found');
@@ -204,7 +318,10 @@ async getFlightDetails(flightId: string) {
     throw new NotFoundException('Flight not found');
   }
 
-  if (flight.status !== 'Scheduled') {
+  if (
+    flight.status !== 'Scheduled' ||
+    new Date(flight.departureAt).getTime() <= Date.now()
+  ) {
     throw new NotFoundException(
       'Flight is not available for booking',
     );
@@ -1068,17 +1185,21 @@ async cancelFlight(
     );
   }
 
-  if (flight.status !== 'Scheduled') {
-    throw new BadRequestException(
-      'Only Scheduled flights can be cancelled',
-    );
-  }
+  if (
+  flight.status !== 'Scheduled' ||
+  flight.departureAt.getTime() <= Date.now()
+) {
+  throw new BadRequestException(
+    'Only future Scheduled flights can be cancelled',
+  );
+}
 
   const cancelled = await this.flightModel
     .findOneAndUpdate(
       {
         _id: flightId,
         status: 'Scheduled',
+        departureAt: { $gt: new Date() },
       },
       {
         $set: {
