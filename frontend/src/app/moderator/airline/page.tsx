@@ -1,19 +1,20 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+
 import AirlineManagement from "@/components/airline/AirlineManagement";
 import AirlineEditManagement from "@/components/airline/AirlineEditManagement";
+import AirlineFlightOperations from "@/components/airline/AirlineFlightOperations";
 
 import { serverApi } from "@/lib/server-api";
 import { ROUTES } from "@/lib/routes";
 
 import type { PublicUser } from "@/lib/types";
 
-import {
-  formatAirportTime,
-  type AirlineDetails,
-  type Airport,
-  type Flight,
+import type {
+  AirlineDetails,
+  Airport,
+  Flight,
 } from "@/lib/flight-types";
 
 export const metadata = {
@@ -94,6 +95,7 @@ async function AirlineDashboardContent() {
     );
   }
 
+  // Retrieve the assigned airline, owned flights and airports.
   const [
     airlineResult,
     flightsResult,
@@ -132,14 +134,9 @@ async function AirlineDashboardContent() {
 
   const airline = airlineResult.data;
   const flights = flightsResult.data;
+  const airports = airportsResult.data;
 
-  const airportMap = new Map(
-    airportsResult.data.map((airport) => [
-      airport._id,
-      airport,
-    ]),
-  );
-
+  // FLT-30: Flight status statistics.
   const scheduledFlights = flights.filter(
     (flight) => flight.status === "Scheduled",
   ).length;
@@ -154,7 +151,7 @@ async function AirlineDashboardContent() {
 
   return (
     <div className="space-y-8">
-      {/* Airline profile */}
+      {/* FLT-01: Assigned airline profile */}
       <section className="space-y-4 rounded-xl border bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -190,7 +187,7 @@ async function AirlineDashboardContent() {
         </div>
       </section>
 
-      {/* Flight statistics */}
+      {/* FLT-30: Flight statistics */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Total flights"
@@ -217,104 +214,28 @@ async function AirlineDashboardContent() {
         />
       </section>
 
+      {/* FLT-01, FLT-03, FLT-04:
+          Airline profile, flight creation and cabin creation */}
       <AirlineManagement
         airline={airline}
-        airports={airportsResult.data}
+        airports={airports}
         flights={flights}
       />
 
+      {/* FLT-05, FLT-08, FLT-09:
+          Flight editing, cabin editing and policy management */}
       <AirlineEditManagement
         airline={airline}
-        airports={airportsResult.data}
+        airports={airports}
         flights={flights}
       />
 
-      {/* Flight management */}
-      <section className="space-y-4">
-        <h2 className="text-2xl font-bold">
-          Manage flights
-        </h2>
-
-        {flights.length === 0 ? (
-          <div className="rounded-xl border bg-white p-10 text-center">
-            <h3 className="font-semibold">
-              No flights yet
-            </h3>
-
-            <p className="mt-2 text-slate-500">
-              Your airline does not have any flights.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border bg-white shadow-sm">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b bg-slate-50">
-                <tr>
-                  <th className="p-4">Flight</th>
-                  <th className="p-4">Route</th>
-                  <th className="p-4">Departure</th>
-                  <th className="p-4">Arrival</th>
-                  <th className="p-4">Cabins</th>
-                  <th className="p-4">Status</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {flights.map((flight) => {
-                  const departure = airportMap.get(
-                    flight.departureAirportId,
-                  );
-
-                  const arrival = airportMap.get(
-                    flight.arrivalAirportId,
-                  );
-
-                  return (
-                    <tr
-                      key={flight._id}
-                      className="border-b last:border-b-0 hover:bg-slate-50"
-                    >
-                      <td className="p-4 font-semibold">
-                        {flight.flightNumber}
-                      </td>
-
-                      <td className="whitespace-nowrap p-4">
-                        {departure?.code ?? "Unknown"}
-                        {" → "}
-                        {arrival?.code ?? "Unknown"}
-                      </td>
-
-                      <td className="p-4">
-                        {formatAirportTime(
-                          flight.departureAt,
-                          departure?.timeZone,
-                        )}
-                      </td>
-
-                      <td className="p-4">
-                        {formatAirportTime(
-                          flight.arrivalAt,
-                          arrival?.timeZone,
-                        )}
-                      </td>
-
-                      <td className="p-4">
-                        {flight.cabins.length}
-                      </td>
-
-                      <td className="p-4">
-                        <FlightStatusBadge
-                          status={flight.status}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      {/* FLT-06, FLT-29, FLT-30:
+          Cancellation, bookings, passenger export and status filtering */}
+      <AirlineFlightOperations
+        flights={flights}
+        airports={airports}
+      />
     </div>
   );
 }
@@ -338,25 +259,5 @@ function StatCard({
         {value}
       </p>
     </article>
-  );
-}
-
-function FlightStatusBadge({
-  status,
-}: {
-  status: Flight["status"];
-}) {
-  const styles = {
-    Scheduled: "bg-green-100 text-green-800",
-    Departed: "bg-slate-100 text-slate-800",
-    Cancelled: "bg-red-100 text-red-800",
-  };
-
-  return (
-    <span
-      className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${styles[status]}`}
-    >
-      {status}
-    </span>
   );
 }
