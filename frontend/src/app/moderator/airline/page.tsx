@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import AirlineManagement from "@/components/airline/AirlineManagement";
+import AirlineEditManagement from "@/components/airline/AirlineEditManagement";
 
 import { serverApi } from "@/lib/server-api";
 import { ROUTES } from "@/lib/routes";
@@ -217,6 +218,12 @@ async function AirlineDashboardContent() {
       </section>
 
       <AirlineManagement
+        airline={airline}
+        airports={airportsResult.data}
+        flights={flights}
+      />
+
+      <AirlineEditManagement
         airline={airline}
         airports={airportsResult.data}
         flights={flights}
