@@ -143,3 +143,49 @@ export function formatAirportTime(
     timeZoneName: "short",
   }).format(new Date(date));
 }
+export interface BaggagePolicy {
+  extraBagPrice: number;
+  maxExtraBags: number;
+}
+
+export interface CancellationPolicy {
+  cancellationDeadlineHours: number;
+  refundPercentage: number;
+}
+
+export interface AirlineDetails extends Airline {
+  isActive: boolean;
+  baggagePolicy: BaggagePolicy | null;
+  cancellationPolicy: CancellationPolicy | null;
+}
+
+export interface FlightDetails extends Omit<
+  Flight,
+  "airlineId" | "departureAirportId" | "arrivalAirportId"
+> {
+  airlineId: Airline & {
+    isActive: boolean;
+  };
+  departureAirportId: Airport;
+  arrivalAirportId: Airport;
+}
+
+export function formatFlightDuration(
+  departureAt: string,
+  arrivalAt: string,
+): string {
+  const minutes = Math.round(
+    (new Date(arrivalAt).getTime() -
+      new Date(departureAt).getTime()) /
+      60000,
+  );
+
+  if (!Number.isFinite(minutes) || minutes < 0) {
+    return "Unavailable";
+  }
+
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+
+  return `${hours}h ${remainingMinutes}m`;
+}
