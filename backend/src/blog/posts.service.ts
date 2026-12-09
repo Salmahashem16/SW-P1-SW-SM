@@ -3,8 +3,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, Types } from 'mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { Connection, isValidObjectId, Model, Types } from 'mongoose';
+import { User } from '../users/schemas/user.schema';
+import type { AuthorPageQueryDto } from './dto/author-page-query.dto';
 import type { QueryFilter } from 'mongoose';
 import type { UpdatePostDto } from './dto/update-post.dto';
 import type { ListOwnPostsQueryDto } from './dto/list-own-posts-query.dto';
@@ -36,6 +38,10 @@ function excerpt(body: string): string {
     : `${body.slice(0, EXCERPT_LENGTH).trimEnd()}…`;
 }
 
+function escapeRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function toImageViews(images: PostImage[]) {
   return images.map((image) => ({ id: image._id.toString(), url: image.url }));
 }
@@ -55,6 +61,9 @@ export class PostsService {
     private readonly images: ImageStorageService,
     private readonly comments: CommentsService,
     private readonly likes: LikesService,
+    // BLG-09 author-name search and BLG-12 author page.
+    @InjectModel(User.name) private readonly userModel: Model<User>,
+    @InjectConnection() private readonly connection: Connection,
   ) {}
 
   /**
@@ -90,28 +99,57 @@ export class PostsService {
   }
 
   /** BLG-02: published posts, newest first, optionally filtered by tag. */
-  async listPublished(query: ListPostsQueryDto, viewer: AuthUser | null) {
+  async listPublished(
+    query: ListPostsQueryDto,
+    viewer: AuthUser | null,
+    /** BLG-12: only this author's posts (the author page). */
+    authorId?: Types.ObjectId,
+  ) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
+    const keyword = query.q?.trim();
 
-    const filter: QueryFilter<Post> = {
-      $and: [
-        { status: 'published' },
-        ...(query.tag ? [{ tags: query.tag }] : []),
-        visibleTo('post', viewer),
-      ],
-    };
+    const conditions: QueryFilter<Post>[] = [
+      { status: 'published' },
+      ...(query.tag ? [{ tags: query.tag }] : []),
+      ...(authorId ? [{ authorId }] : []),
+      visibleTo('post', viewer),
+    ];
 
-    const [posts, total] = await Promise.all([
-      this.postModel
-        .find(filter)
-        .sort({ publishedAt: -1, _id: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .populate('authorId', 'name')
-        .lean<PostWithAuthor[]>(),
-      this.postModel.countDocuments(filter),
-    ]);
+    if (keyword) {
+      // BLG-09: title, tags or author name, case-insensitive.
+      const pattern = new RegExp(escapeRegex(keyword), 'i');
+      const authors = await this.userModel
+        .find({ name: pattern })
+        .select('_id')
+        .limit(1000)
+        .lean()
+        .exec();
+      conditions.push({
+        $or: [
+          { title: pattern },
+          { tags: pattern },
+          { authorId: { $in: authors.map((a) => a._id) } },
+        ],
+      });
+    }
+
+    const filter: QueryFilter<Post> = { $and: conditions };
+
+    // BLG-09: a search is ordered by interaction score, newest on ties.
+    // Browsing (no keyword) stays newest first (BLG-02).
+    const [posts, total] = keyword
+      ? await this.searchByScore(filter, page, limit)
+      : await Promise.all([
+          this.postModel
+            .find(filter)
+            .sort({ publishedAt: -1, _id: -1 })
+            .skip((page - 1) * limit)
+            .limit(limit)
+            .populate('authorId', 'name')
+            .lean<PostWithAuthor[]>(),
+          this.postModel.countDocuments(filter),
+        ]);
 
     return {
       items: posts.map((post) => ({
@@ -124,6 +162,132 @@ export class PostsService {
         coverImage: post.images[0]?.url ?? null,
         likeCount: post.likeCount,
         commentCount: post.commentCount,
+      })),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  /** BLG-09: likes + comments descending, then newest first. */
+  private async searchByScore(
+    filter: QueryFilter<Post>,
+    page: number,
+    limit: number,
+  ): Promise<[PostWithAuthor[], number]> {
+    const [result] = await this.postModel
+      .aggregate<{ items: Post[]; total: { count: number }[] }>([
+        { $match: filter },
+        { $addFields: { score: { $add: ['$likeCount', '$commentCount'] } } },
+        { $sort: { score: -1, publishedAt: -1, _id: -1 } },
+        {
+          $facet: {
+            items: [{ $skip: (page - 1) * limit }, { $limit: limit }],
+            total: [{ $count: 'count' }],
+          },
+        },
+      ])
+      .exec();
+
+    const items = await this.postModel.populate(result?.items ?? [], {
+      path: 'authorId',
+      select: 'name',
+    });
+
+    return [
+      items as unknown as PostWithAuthor[],
+      result?.total[0]?.count ?? 0,
+    ];
+  }
+
+  /**
+   * BLG-12: public author page: name, join date, published posts and
+   * public itineraries. Deactivated accounts have no page (ACC-12).
+   */
+  async authorPage(id: string, query: AuthorPageQueryDto, viewer: AuthUser | null) {
+    if (!isValidObjectId(id)) {
+      throw new NotFoundException('Author not found');
+    }
+
+    const author = await this.userModel
+      .findOne({ _id: id, status: { $ne: 'deactivated' } })
+      .select('name createdAt')
+      .lean()
+      .exec();
+
+    if (!author) {
+      throw new NotFoundException('Author not found');
+    }
+
+    const posts = await this.listPublished(
+      { page: query.page, limit: query.limit },
+      viewer,
+      author._id,
+    );
+
+    return {
+      author: {
+        id: author._id.toString(),
+        name: author.name,
+        joinedAt: author.createdAt ?? null,
+      },
+      posts,
+      itineraries: await this.publicItinerariesOf(
+        author._id,
+        query.itineraryPage ?? 1,
+      ),
+    };
+  }
+
+  /**
+   * The itineraries module owns the model; look it up by name so the blog
+   * doesn't depend on that module (same approach as moderation).
+   */
+  private async publicItinerariesOf(ownerId: Types.ObjectId, page: number) {
+    const limit = 10;
+    const model = this.connection.models.Itinerary;
+
+    if (!model) {
+      return { items: [], total: 0, page, limit, totalPages: 0 };
+    }
+
+    // GEN-10: hidden itineraries are left out of public pages.
+    const filter = { ownerId, isPublic: true, isHidden: { $ne: true } };
+
+    const [rows, total] = await Promise.all([
+      model
+        .aggregate<{
+          _id: Types.ObjectId;
+          title: string;
+          countries: string[];
+          startDate: Date;
+          dayCount: number;
+        }>([
+          { $match: filter },
+          { $sort: { updatedAt: -1, _id: -1 } },
+          { $skip: (page - 1) * limit },
+          { $limit: limit },
+          {
+            $project: {
+              title: 1,
+              countries: 1,
+              startDate: 1,
+              dayCount: { $size: { $ifNull: ['$days', []] } },
+            },
+          },
+        ])
+        .exec(),
+      model.countDocuments(filter).exec(),
+    ]);
+
+    return {
+      items: rows.map((row) => ({
+        id: row._id.toString(),
+        title: row.title,
+        countries: row.countries ?? [],
+        startDate: row.startDate,
+        dayCount: row.dayCount,
       })),
       total,
       page,
