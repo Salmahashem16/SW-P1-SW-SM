@@ -99,3 +99,20 @@ Drafts and hidden posts aren't public, so the post page falls back to
 - `useAuth()` reports `loading: true` until the calling component has hydrated.
   Streamed content can hydrate after `/auth/me` has answered; without this the
   HTML wouldn't match (React error #418). Nothing to change in your code.
+
+## Member 4 pages (hotels)
+
+| Route | Requirement | Rendering |
+|---|---|---|
+| `/hotels` | HTL-11 search, HTL-12 price/rating filters and sorting | Dynamic SSR (section 9: Hotel Search). The search lives in the URL. |
+| `/hotels/[id]` | HTL-02 hotel page, HTL-15 free rooms for the dates, HTL-24 reviews, HTL-23 rate / edit / delete your review | Dynamic SSR + Client Components (room picker, reviews) |
+| `/moderator/hotel` (+ `/rooms`, `/availability`, `/calendar`, `/policies`, `/reservations`) | HTL-01 profile and photos, HTL-03/05/06 rooms, HTL-04/05/06 availability and blocks, HTL-08 room calendar, HTL-09/10 times and cancellation tiers, HTL-22 reservations | Dynamic SSR (section 9: Moderator Dashboards) + Client Component forms |
+| `/admin/hotels/new` | HTL-01 admin creates a hotel | Dynamic SSR (admin layout guard) + Client Component form |
+
+**Why these strategies:**
+- **`/hotels/[id]` is Dynamic SSR, not ISR.** Section 9 doesn't list it. Its free rooms depend on the dates in the URL and on live bookings and holds, so a cached page could offer rooms that are already taken. Only the SEO title and description use a short `'use cache'` read (`lib/hotel-cache.ts`).
+- **Each dashboard tab is its own server-rendered route.** That way `FilterBar` and `Pagination` work unchanged, and every form calls `router.refresh()` after saving.
+
+**For Member 5 (hotel booking, HTL-16):** the hotel page keeps the chosen rooms in its URL: `/hotels/<id>?checkIn=YYYY-MM-DD&checkOut=YYYY-MM-DD&rooms=<roomId>,<roomId>`. Replace the disabled "Book selected rooms" button in `components/hotels/RoomPicker.tsx` (marked with a comment) with a link to your booking page. `components/hotels/ReviewForm.tsx` can be reused on My bookings for Completed stays. It needs `GET /api/hotel-bookings/:id/review`, which returns the user's own review or `null`.
+
+Prices are shown in the platform currency (USD). Converting to the user's currency is Member 5's task.
