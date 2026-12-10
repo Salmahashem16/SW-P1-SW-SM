@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 
@@ -59,6 +60,8 @@ export default function HotelPage({ params, searchParams }: { params: Params; se
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
 async function HotelContent({ params, searchParams }: { params: Params; searchParams: Search }) {
+  // Request time: the date checks below read today's date.
+  await connection();
   const [{ id }, query] = await Promise.all([params, searchParams]);
   if (!/^[a-f0-9]{24}$/i.test(id)) notFound();
 

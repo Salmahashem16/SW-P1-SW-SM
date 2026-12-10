@@ -6,7 +6,8 @@ import type { ChangeEvent, FormEvent } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { SelectField, TextField } from "@/components/ui/FormField";
-import { addDaysIso, stayDatesError, todayIso } from "@/lib/hotel-types";
+import { useToday } from "@/components/hotels/useToday";
+import { addDaysIso, isValidDay, stayDatesError, todayIso } from "@/lib/hotel-types";
 
 const KEYS = ["city", "country", "checkIn", "checkOut", "guests", "rooms", "minPrice", "maxPrice", "minRating", "sortBy", "order"] as const;
 type Key = (typeof KEYS)[number];
@@ -29,6 +30,7 @@ export function HotelSearchForm() {
     initial.order ||= "asc";
     return initial;
   });
+  const today = useToday();
   const [errors, setErrors] = useState<Partial<Record<Key | "where", string>>>({});
   const [showFilters, setShowFilters] = useState(Boolean(params.get("minPrice") || params.get("maxPrice") || params.get("minRating")));
 
@@ -41,7 +43,7 @@ export function HotelSearchForm() {
     if (!form.city.trim() && !form.country.trim()) next.where = "Enter a city or a country";
     const dateError = stayDatesError(form.checkIn, form.checkOut);
     if (dateError) {
-      if (!form.checkIn || form.checkIn < todayIso()) next.checkIn = dateError;
+      if (!isValidDay(form.checkIn) || form.checkIn < todayIso()) next.checkIn = dateError;
       else next.checkOut = dateError;
     }
     const guests = Number(form.guests);
@@ -73,7 +75,7 @@ export function HotelSearchForm() {
           label="Check-in"
           type="date"
           required
-          min={todayIso()}
+          min={today || undefined}
           value={form.checkIn}
           onChange={set("checkIn")}
           error={errors.checkIn}
@@ -82,7 +84,7 @@ export function HotelSearchForm() {
           label="Check-out"
           type="date"
           required
-          min={form.checkIn ? addDaysIso(form.checkIn, 1) : todayIso()}
+          min={(form.checkIn ? addDaysIso(form.checkIn, 1) : today) || undefined}
           value={form.checkOut}
           onChange={set("checkOut")}
           error={errors.checkOut}
