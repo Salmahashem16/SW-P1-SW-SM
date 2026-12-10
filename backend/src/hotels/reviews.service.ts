@@ -77,6 +77,38 @@ export class ReviewsService {
     }
   }
 
+  /**
+   * HTL-23: the user's own review of one of their reservations, or null.
+   * Lets the frontend show "rate", or "edit / delete" for an existing review.
+   * Includes reviews hidden by moderation (GEN-10), flagged as hidden.
+   */
+  async findForBooking(user: AuthUser, bookingId: string) {
+    const booking = await this.bookingModel
+      .findById(toObjectId(bookingId, 'Reservation'))
+      .select('userId')
+      .lean<Pick<HotelBookingView, '_id' | 'userId'>>()
+      .exec();
+
+    // ACC-11: other users' reservations look like they don't exist.
+    if (!booking || String(booking.userId) !== user.userId) {
+      throw new NotFoundException('Reservation not found');
+    }
+
+    const review = await this.reviewModel
+      .findOne({ bookingId: booking._id, userId: new Types.ObjectId(user.userId) })
+      .lean<ReviewView>()
+      .exec();
+
+    return {
+      review: review
+        ? {
+            ...toReviewResponse(review),
+            hidden: (review as unknown as Record<string, unknown>)[HIDDEN_FIELD] === true,
+          }
+        : null,
+    };
+  }
+
   async update(user: AuthUser, id: string, dto: UpdateReviewDto) {
     const review = await this.getOwnReview(user, id);
 
