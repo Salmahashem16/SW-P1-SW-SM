@@ -190,8 +190,22 @@ export function todayIso(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** Adds days to a YYYY-MM-DD date (UTC math, so no DST surprises). */
+/**
+ * True for a real calendar day in YYYY-MM-DD form. Date inputs can hand
+ * over half-typed values (e.g. a 5-digit year) while the user types.
+ */
+export function isValidDay(value: string): boolean {
+  if (!DAY_PATTERN.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * Adds days to a YYYY-MM-DD date (UTC math, so no DST surprises).
+ * Returns "" for an invalid date instead of throwing.
+ */
 export function addDaysIso(day: string, days: number): string {
+  if (!isValidDay(day)) return "";
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
@@ -219,6 +233,7 @@ export function describeTiers(tiers: CancellationTier[]): string[] {
 /** HTL-11: the same date rules the backend checks. Returns an error or null. */
 export function stayDatesError(checkIn: string, checkOut: string): string | null {
   if (!checkIn || !checkOut) return "Choose check-in and check-out dates";
+  if (!isValidDay(checkIn) || !isValidDay(checkOut)) return "Choose valid dates";
   if (checkIn < todayIso()) return "Check-in cannot be in the past";
   if (checkOut <= checkIn) return "Check-out must be after check-in";
   return null;

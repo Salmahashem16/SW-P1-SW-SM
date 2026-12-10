@@ -5,7 +5,7 @@ import { ApiErrorState } from "@/components/auth/Protected";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TableSkeleton } from "@/components/ui/Loading";
 import type { AvailabilityCalendar, DayStatus } from "@/lib/hotel-types";
-import { addDaysIso, DAY_PATTERN } from "@/lib/hotel-types";
+import { addDaysIso, isValidDay } from "@/lib/hotel-types";
 import { serverApi } from "@/lib/server-api";
 import { moderatorHotelId } from "../moderator-hotel";
 
@@ -45,7 +45,7 @@ async function CalendarContent({ searchParams }: { searchParams: Promise<Search>
   const pick = (key: string) => {
     const value = params[key];
     const single = Array.isArray(value) ? value[0] : value;
-    return single && DAY_PATTERN.test(single) ? single : undefined;
+    return single && isValidDay(single) ? single : undefined;
   };
   const from = pick("from") ?? new Date().toISOString().slice(0, 10);
   const to = pick("to") ?? addDaysIso(from, DEFAULT_NIGHTS);
