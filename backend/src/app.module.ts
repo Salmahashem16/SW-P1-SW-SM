@@ -19,6 +19,7 @@ import { ModerationModule } from './moderation/moderation.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { UsersModule } from './users/users.module';
 import { ItinerariesModule } from './itineraries/itineraries.module';
+import { ReferenceModule } from './reference/reference.module';
 import { BookingPoliciesModule } from './bookings/booking-policies.module';
 import { CurrencyModule } from './currency/currency.module';
 @Module({
@@ -62,6 +63,7 @@ import { CurrencyModule } from './currency/currency.module';
     ModerationModule,
     NotificationsModule,
     ItinerariesModule,
+    ReferenceModule,
     BlogModule,
   ],
   controllers: [AppController],
