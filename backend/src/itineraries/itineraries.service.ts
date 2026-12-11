@@ -398,15 +398,34 @@ export class ItinerariesService {
     return { message: 'Activity image removed' };
   }
 
-  async searchPublic(query: { q?: string; country?: string; page?: string; limit?: string }) {
+  /**
+   * ITN-21: keyword in title, country code or city id; filter by country,
+   * city and duration (min / max days).
+   */
+  async searchPublic(query: {
+    q?: string; country?: string; city?: string; minDays?: string; maxDays?: string; page?: string; limit?: string;
+  }) {
     const page = Math.max(1, Math.min(10000, Number(query.page) || 1));
     const limit = Math.max(1, Math.min(50, Number(query.limit) || 10));
     const filter: Record<string, unknown> = { isPublic: true };
     if (query.q?.trim()) {
-      const safe = query.q.trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      filter.title = { $regex: safe, $options: 'i' };
+      const keyword = query.q.trim().slice(0, 100);
+      const safe = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const cityLike = safe.toLowerCase().replace(/\s+/g, '_');
+      filter.$or = [
+        { title: { $regex: safe, $options: 'i' } },
+        { countries: keyword.toUpperCase() },
+        { 'days.cityId': { $regex: cityLike, $options: 'i' } },
+      ];
     }
     if (query.country?.trim()) filter.countries = query.country.trim().toUpperCase();
+    if (query.city?.trim()) filter['days.cityId'] = query.city.trim();
+    const minDays = Number(query.minDays);
+    const maxDays = Number(query.maxDays);
+    const size: Record<string, unknown>[] = [];
+    if (query.minDays && Number.isInteger(minDays) && minDays >= 0) size.push({ $gte: [{ $size: '$days' }, minDays] });
+    if (query.maxDays && Number.isInteger(maxDays) && maxDays >= 0) size.push({ $lte: [{ $size: '$days' }, maxDays] });
+    if (size.length) filter.$expr = size.length === 1 ? size[0] : { $and: size };
     const [items, total] = await Promise.all([
       this.itineraryModel.find(filter).sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit).lean().exec(),
       this.itineraryModel.countDocuments(filter).exec(),
