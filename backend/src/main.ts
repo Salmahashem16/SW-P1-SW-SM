@@ -6,8 +6,9 @@ import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-
+  const app = await NestFactory.create(AppModule, {
+  rawBody: true,
+});
   // Matches the API list in the project description (/api/auth/..., /api/admin/...).
   app.setGlobalPrefix('api');
 

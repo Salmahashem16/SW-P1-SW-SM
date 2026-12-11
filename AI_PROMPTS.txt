@@ -404,3 +404,381 @@ finished stays Completed so they can be reviewed (GEN-11, HTL-23).
 A dev-only test-confirm endpoint stands in for the payment webhook
 until PAY-01 is merged. Verified with build, lint and unit tests.
 ================================================
+Date: 2026-12-05
+Student: Lina Abdelhamid (Member 3 - Flights Module)
+Tool: ChatGPT
+Related Requirement: FLT-29
+
+Prompt:
+Help me implement flight booking management and passenger CSV export using the existing NestJS Flights module and MongoDB booking schema.
+
+How the output was used:
+- Extended the flight booking schema to support flight segments and passenger details.
+- Implemented flight booking overview and passenger CSV export endpoints.
+- Enforced airline moderator authorization and airline ownership validation.
+- Implemented CSV escaping and spreadsheet formula injection protection.
+- Created Jest unit tests using mocked flight and booking data.
+- Verified compilation and endpoint availability through Swagger.
+
+Integration limitation:
+Full database integration depends on Member 5's booking creation implementation and agreement on the shared booking schema.
+================================================
+Date: 2026-12-06
+Student: Mohamed Mahmoud (Member 5 - Bookings)
+Tool: Claude Code
+Related Requirement: FLT-06, FLT-29, FLT-12, FLT-19, FLT-22, FLT-23, PAY-03, GEN-11
+
+Prompt:
+Add flight segments (flightId, cabinClass) and passenger details
+(firstName, lastName, passengerType) to my flight booking implementation,
+populate them whenever a flight booking is created, and handle affected
+bookings and refunds when a flight is cancelled, so FLT-06 and FLT-29 work.
+
+How the output was used:
+Reviewed and committed the flight-bookings module: POST /api/flight-bookings
+creates a 10-minute Pending Payment hold for a one-way or round-trip booking
+with one segment per flight (flightId, cabinClass, fare snapshot) and every
+passenger (name, type checked against date of birth, ID number); seats are
+counted from Confirmed bookings and live holds per cabin, with a
+write-then-verify race check. A dev-only test-confirm endpoint gives a FLT-
+reference until PAY-01 is merged. FLT-06 now uses FlightCancellationService:
+Confirmed bookings on the cancelled flight become Cancelled with a 100%
+refund (refundStatus pending for PAY-03), pending holds are released, and a
+flightBooking.cancelled event is emitted for notifications; a cancel-preview
+endpoint shows the impact first. FLT-29 queries match bookings by segment
+flight so round-trip return flights on another airline are included.
+Verified with build, lint and unit tests.
+Date: 2026-12-05
+Student: Eyad Elsady (Member 4 - Blog)
+Tool: Claude Code (Claude Opus 5.5)
+Related Requirement: BLG-05, BLG-06
+
+Prompt:
+My blog requirements are BLG-05 (comments) and BLG-06 (likes). Using the
+requirements workbook and the blog code already merged for BLG-01 to
+BLG-04, propose an implementation plan on a dedicated branch from develop.
+List every file you would create or change, flag any edits to files owned
+by other members, and do not write code until I approve the plan.
+
+How the output was used:
+Received a plan covering the data models, endpoints, validation rules and
+access rules for both requirements, aligned with the existing moderation
+(GEN-10) conventions. It identified the small changes needed in the shared
+blog files: registering the new models, filling the post page's comment
+list that BLG-01 had left as a placeholder, and removing a post's comments
+and likes when the post is deleted (BLG-04). Reviewed and approved the
+plan, then created the branch feature/BLG-05-06-comments-likes.
+Date: 2026-12-05
+Student: Eyad Elsady (Member 4 - Blog)
+Tool: Claude Code (Claude Opus 5.5)
+Related Requirement: BLG-05, BLG-06, BLG-02, BLG-04, GEN-10
+
+Prompt:
+Implement the approved plan for BLG-05 and BLG-06, add unit tests, and
+verify the endpoints against the running API using temporary test
+accounts. Delete all test data afterwards.
+
+How the output was used:
+Reviewed and committed the implementation. BLG-05: registered users can
+comment on published posts (required, trimmed, at most 500 characters);
+comments are listed oldest first with pagination, and hidden comments
+follow GEN-10. BLG-06: registered users can like a published post once and
+remove the like; a unique index prevents duplicate likes under concurrent
+requests, and the like count is updated only when a like is actually added
+or removed. The post page (BLG-02) now shows the first page of comments and
+whether the viewer has liked the post, and deleting a post (BLG-04) also
+deletes its comments and likes. Verified with the build, lint, 21 unit
+tests and 32 end-to-end checks against the running API; all test accounts
+and data were deleted afterwards.
+================================================
+================================================
+Date: 2026-12-07
+Student: Malak Mohamed
+Tool: Claude Code (Claude Opus 5.5)
+Related Requirement: BLG-07, BLG-08, BLG-10, GEN-08
+
+Prompt:
+I need to add BLG-07 (edit or delete your own comments), BLG-08 (add and
+edit up to five searchable tags per post) and BLG-10 (attach or remove
+post images under the shared upload rules). Create a new branch and add
+them. Then: can I test them on Swagger?
+
+How the output was used:
+Built on the existing blog module instead of duplicating it. BLG-07:
+PATCH/DELETE /api/comments/:id for the comment's author only (404 for
+anyone else), same validation as new comments, and the post's comment
+count kept correct. BLG-08: tags editable through PATCH /api/posts/:id
+with the same limits as create, plus GET /api/tags/:tag/posts. BLG-10:
+POST/DELETE /api/posts/:id/images using the shared GEN-08 image storage;
+the 5-image limit is checked in the same database update, so parallel
+uploads can't exceed it, and rejected uploads leave no files behind.
+Verified with 55 end-to-end checks on a throwaway database, then followed
+the step-by-step Swagger test guide. Merged as PR #54.
+================================================
+================================================
+Date: 2026-12-09
+Student: Malak Mohamed
+Tool: Claude Code (Claude Opus 5.5)
+Related Requirement: PAY-01 (setup)
+
+Prompt:
+Check the current repo, check if the Stripe package is available, and if
+it is, run it.
+
+How the output was used:
+Found that stripe 23.2.0 was declared in backend/package.json but not
+installed locally, so ran npm ci in backend and frontend. Confirmed the
+backend starts with the payment routes registered, and that the Stripe
+keys are only read when a payment is made (STRIPE_SECRET_KEY and
+STRIPE_WEBHOOK_SECRET still need to be added to .env for real payments).
+================================================
+================================================
+Date: 2026-12-09
+Student: Malak Mohamed (Member 2 - Blog & Moderation frontend)
+Tool: Claude Code (Claude Opus 5.5)
+Related Requirement: BLG-01..BLG-10, BLG-12, GEN-09, GEN-10, GEN-02..GEN-05, GEN-16, GEN-17
+
+Prompt:
+Add the Member 2 frontend part on a new branch with a meaningful PR title
+and description: blog list with tag filter and search; post page with
+likes and comments (add, edit, delete); editor with drafts, tags and
+images; my posts with edit and delete; author page; report button on
+posts and comments; admin reports page (dismiss, hide or delete content).
+
+How the output was used:
+Read Member 1's frontend rules and the Next.js 16 docs bundled in
+node_modules first, then built the pages with the shared components,
+routes and theme. Rendering follows section 9: the blog list, editor, my
+posts and admin reports are Dynamic SSR; the post page and author page
+are ISR ('use cache' + cacheLife + cacheTag, without cookies) and are
+refreshed right after an edit or moderation action by a Server Action
+calling updateTag; likes, comments and reporting are Client Components.
+Two backend endpoints the pages needed did not exist yet and were added:
+BLG-09 search (GET /api/posts?q=, ordered by likes + comments) and
+BLG-12 author page (GET /api/authors/:id). Opened as PR #62.
+================================================
+================================================
+Date: 2026-12-09
+Student: Malak Mohamed (Member 2 - Blog & Moderation frontend)
+Tool: Claude Code (Claude Opus 5.5)
+Related Requirement: GEN-16 (shared frontend fix for dynamic routes)
+
+Prompt:
+(Same task, during testing) The production build failed on /blog/[id],
+and then the browser reported React hydration error #418 on dynamic
+pages. Find the cause before fixing anything.
+
+How the output was used:
+Used the AI to debug step by step: the build failure came from the shared
+Header reading usePathname() outside <Suspense>; the hydration error was
+narrowed down with experiments (a plain-text dynamic test page also
+failed, a build without the Header did not, and comparing the server HTML
+with the browser render showed the cause). Content that streams in later
+was hydrating after /auth/me had answered. Fixed once for the whole team:
+the root layout wraps the Header in <Suspense>, and useAuth() reports
+"loading" until the calling component has hydrated. Documented in the
+frontend README so other members' [id] pages work without changes.
+================================================
+================================================
+Date: 2026-12-09
+Student: Malak Mohamed (Member 2 - Blog & Moderation frontend)
+Tool: Claude Code (Claude Opus 5.5)
+Related Requirement: BLG-01..BLG-10, BLG-12, GEN-09, GEN-10 (testing)
+
+Prompt:
+(Same task) Test the pages in a real browser before opening the PR,
+without touching the team's shared database.
+
+How the output was used:
+Ran the real backend on a throwaway database (deleted afterwards) and the
+production frontend build, and drove Chrome with a Playwright script: 50
+checks covering create/draft/publish, editing title, tags and images,
+deleting, search by title and author, tag links, likes, adding, editing
+and deleting comments, reporting, admin hide/dismiss/unhide, ISR refresh
+after edits, SEO metadata and the mobile layout. All 50 passed with no
+browser errors; the screenshots were checked for consistent styling.
+================================================
+================================================
+Date: 2026-12-10
+Student: Eyad Elsady (Member 4 - Hotels frontend)
+Tool: Claude Code (Claude Opus 5.5)
+Related Requirement: HTL-01, 02, 03, 04, 05, 06, 08, 09, 10, 11, 12, 15, 22, 23, 24
+
+Prompt:
+Fetch the latest develop, compare it with my last work and identify my next
+task. Then read my Hotels requirements in the workbook and the existing
+frontend (Member 1 rules and shared components, Member 3's flights pages)
+and propose a page-by-page plan on a new branch. Keep every decision inside
+my own area so no other member has to change anything, follow the section 9
+rendering table, and do not write code until I approve.
+
+How the output was used:
+Received a plan that maps each requirement to a page, rendering strategy and
+backend endpoint. Decisions taken: hotel search and the moderator dashboard
+are Dynamic SSR as section 9 requires; the hotel page is Dynamic SSR because
+free rooms depend on the dates and live bookings; the admin "create hotel"
+page is a new route under /admin so Member 1's admin guard applies without
+editing their files; the room selection stays in the hotel page URL for
+Member 5's booking step instead of linking to a page that does not exist
+yet (same approach as the flights pages); and a small read-only endpoint in
+my own reviews module lets the page find the user's own review. Reviewed
+and approved the plan, then created feature/FE-member4-hotels.
+================================================
+================================================
+Date: 2026-12-10
+Student: Eyad Elsady (Member 4 - Hotels frontend)
+Tool: Claude Code (Claude Opus 5.5)
+Related Requirement: HTL-01..HTL-24 (Member 4 scope), GEN-02, GEN-03, GEN-05, GEN-08
+
+Prompt:
+Implement the approved plan step by step with the shared components, routes
+and theme, commit each step, and test it: typecheck, lint, production
+build, backend unit tests, and a scripted end-to-end run against the real
+backend through the frontend proxy using temporary test data that is
+deleted afterwards.
+
+How the output was used:
+Reviewed and committed: the moderator dashboard (profile and photos, rooms,
+availability ranges and blocks, room status calendar, times and
+cancellation tiers, reservations), the admin create-hotel page, hotel
+search with filters and sorting, the hotel page with free rooms, totals and
+multi-room selection, and reviews with rate / edit / delete for Completed
+stays. Added GET /api/hotel-bookings/:id/review with 4 unit tests. Forms
+check the same rules as the backend before sending. Verified with tsc,
+ESLint, the production build, 13 hotel unit tests and 56 end-to-end checks
+(API calls as the pages send them, server-rendered HTML per role, access
+control and validation errors). The script's two failed checks on the
+first run were mistakes in the test itself and were corrected. All test
+accounts and data were deleted afterwards.
+================================================
+================================================
+Date: 2026-12-07
+Student: Salma Mohamed Hashem (Member 1 - Accounts, Authentication & Administration frontend)
+Tool: Claude Code
+Related Requirement: Frontend planning for all members (ACC, BLG, FLT, HTL, ITN, PAY, GEN)
+
+Prompt:
+From the project description PDF and the requirements workbook, tell me in
+bullet points what needs to be done for the frontend. Divide the work onto 6
+members without the bonus requirements, check it matches what we have
+implemented in the backend, and give me a table of what each member needs
+to do with the requirement IDs, in order from Member 1 to Member 6.
+
+How the output was used:
+Used the table to split the frontend work between the six members. Member 1
+(me) took the shared foundation (layout, header, API client, auth guard,
+shared UI components and theme) plus the ACC, admin and GEN-01 pages, so the
+other members could build their pages on top of it. Checked the backend gaps
+it listed against the repo before sharing the split with the team.
+================================================
+================================================
+Date: 2026-12-08
+Student: Salma Mohamed Hashem (Member 1 - Accounts, Authentication & Administration frontend)
+Tool: Claude Code
+Related Requirement: ACC-01, ACC-04, ACC-06, ACC-08, ACC-09, ACC-10, ACC-11, ACC-12, ACC-13, ACC-14, ACC-15, ACC-16, ACC-17, ACC-19, GEN-01, GEN-02, GEN-03, GEN-04, GEN-05, GEN-07, GEN-08
+
+Prompt:
+Now create a patch file for my frontend part as Member 1.
+
+How the output was used:
+Reviewed the patch, applied it in VS Code on
+feature/FE-member1-foundation-accounts-admin and opened a pull request into
+develop (merged as #59). It contains: the root layout, header with the
+notification bell, footer, error / loading / not-found pages; the API
+client that uses HTTP-only cookies and refreshes the session (no tokens in
+localStorage, ACC-19); the Protected role guard that sends guests to login
+(ACC-10, ACC-11); login, register, profile, change password and deactivate
+account pages; the admin dashboard with accounts (suspend / reactivate,
+reset password), provider status, new moderator, audit logs and read-only
+bookings pages; the notifications page; and the shared UI components the
+other members reuse (Button, form fields with field errors, ConfirmDialog,
+EmptyState, Pagination with page size 10, Toast, Badge, PageHeader, Card,
+ImageUploader, FilterBar, DataTable). Checked it with the TypeScript check,
+ESLint and the production build, then ran it locally against my backend.
+================================================
+================================================
+Date: 2026-12-08
+Student: Salma Mohamed Hashem (Member 1 - Accounts, Authentication & Administration frontend)
+Tool: Claude Code
+Related Requirement: Local setup (backend start-up fix used by all members)
+
+Prompt:
+Screenshots and terminal errors while running the project locally:
+"Could not resolve host", "server is not responding", "Cannot find module
+'stripe'", "The application exited with code 1" and
+UnknownDependenciesException. Then: how to start the frontend, how to commit
+the backend change first in a new branch, and how to push the frontend.
+
+How the output was used:
+Ran npm install in backend so the stripe package was installed. The
+UnknownDependenciesException came from RefundsService injecting itself, so
+I removed the self-injection on fix/refunds-self-injection (merged as #58)
+and the backend started. Started the frontend with npm run dev, then
+committed and pushed the backend fix and the frontend on separate branches
+following the steps given.
+================================================
+================================================
+Date: 2026-12-10
+Student: Salma Mohamed Hashem (Member 1 - Accounts, Authentication & Administration frontend)
+Tool: Claude Code
+Related Requirement: Review of Members 1-4 frontend (GEN-09 report button, booking hand-off)
+
+Prompt:
+Check the repo for the frontend parts and tell me if something is missing
+from Members 1, 2, 3 and 4.
+
+How the output was used:
+Received a per-member list of what was present and missing. Confirmed my
+Member 1 pages were complete, and passed the findings to the team: the
+shared ReportButton (GEN-09) was not yet used on every page that needs it,
+and the Book buttons on the flight and hotel pages were waiting for
+Member 5's booking pages.
+================================================
+================================================
+Date: 2026-12-11
+Student: Salma Mohamed Hashem (Member 6 - Itineraries frontend)
+Tool: Claude Code
+Related Requirement: ITN-01, ITN-03, ITN-05, ITN-07, ITN-08, ITN-09, ITN-10, ITN-12, ITN-14, ITN-16, ITN-18, ITN-20, ITN-21, ITN-25, ITN-26, GEN-08, GEN-09, GEN-12
+
+Prompt:
+Check the repo and create a patch file for Member 6 (itineraries frontend).
+Just generate the patch file.
+
+How the output was used:
+Reviewed and applied the patch on feature/FE-member6-itineraries. Frontend:
+my itineraries list, create itinerary form (title, countries, start date,
+Public / Private), the itinerary editor (add days with a city, consecutive
+days grouped by city, move and delete days with renumbering, activities
+linked to attractions with JPG/PNG images, non-negative budgets with a
+currency, transport costs, and a budget summary converted to the user's
+preferred currency), hotel and flight search links for each city group,
+public itinerary search by keyword / country / city / number of days, the
+public itinerary page with the author, Copy to my account and Report
+buttons. Backend: a read-only reference module (GET /api/reference/countries,
+/cities and /attractions from the seeded data) so users pick from lists
+instead of typing IDs, and city / minDays / maxDays filters on the public
+itinerary search. Verified with the backend build, the TypeScript check,
+ESLint, the production build and a browser test against a local database:
+form validation, grouping, reorder and delete, image upload, negative
+amount rejected, budget totals, hotel and flight links, search filters,
+guest view, copy as a second user, and a private itinerary returning
+"Page not found" on its public URL.
+================================================
+================================================
+Date: 2026-12-11
+Student: Salma Mohamed Hashem (Member 6 - Itineraries frontend)
+Tool: Claude Code
+Related Requirement: ITN (Member 6 scope) - merge with latest develop
+
+Prompt:
+Tell me how to implement the Member 6 patch file in VS Code, and give me
+the PR description for Member 6.
+
+How the output was used:
+The first patch no longer applied because Member 5's latest pull request
+had also changed backend/src/app.module.ts, so the patch was rebuilt on the
+latest develop (keeping both CurrencyModule and ReferenceModule) and checked
+again with the backend build, TypeScript check and ESLint. Applied it with
+git am in VS Code, pushed the branch and opened the pull request into
+develop using the description, after editing it to match my testing.
+================================================

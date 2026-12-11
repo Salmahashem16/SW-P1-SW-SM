@@ -19,6 +19,7 @@ import {
   AcceptPoliciesDto,
   CreateHotelBookingDto,
   ListMyHotelBookingsQueryDto,
+  QuoteHotelBookingDto,
   TestConfirmPaymentDto,
 } from './dto/hotel-booking.dto';
 import { HotelBookingsService } from './hotel-bookings.service';
@@ -39,6 +40,15 @@ export class HotelBookingsController {
   })
   create(@Body() dto: CreateHotelBookingDto, @CurrentUser() user: AuthUser) {
     return this.bookings.createHold(user, dto);
+  }
+
+  @Post('quote')
+  @Roles('registeredUser')
+  @ApiOperation({
+    summary: 'Price summary for rooms and guests before holding them; holds nothing (HTL-16)',
+  })
+  quote(@Body() dto: QuoteHotelBookingDto) {
+    return this.bookings.quote(dto);
   }
 
   @Get()
@@ -85,27 +95,5 @@ export class HotelBookingsController {
   @ApiOperation({ summary: 'Cancel a Confirmed reservation before check-in (HTL-21)' })
   cancel(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.bookings.cancel(user, id);
-  }
-
-  /**
-   * Development only, until the shared payment service (PAY-01) is merged:
-   * stands in for its verified-payment callback so HTL-17 can be shown in
-   * Swagger. Disabled when NODE_ENV=production.
-   */
-  @Post(':id/test-confirm-payment')
-  @Roles('registeredUser')
-  @ApiOperation({
-    summary: 'DEV ONLY: simulate a verified payment and confirm the reservation (HTL-17)',
-  })
-  async testConfirm(
-    @Param('id') id: string,
-    @Body() dto: TestConfirmPaymentDto,
-    @CurrentUser() user: AuthUser,
-  ) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new NotFoundException();
-    }
-    await this.bookings.getPayable(user, id);
-    return this.bookings.confirmPayment(id, dto.paymentId ?? `test_${Date.now()}`);
   }
 }

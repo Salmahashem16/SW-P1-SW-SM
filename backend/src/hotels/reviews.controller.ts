@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   Param,
   Patch,
   Post,
@@ -36,6 +37,14 @@ export class ReviewsController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.reviews.create(user, bookingId, dto);
+  }
+
+  @Get('hotel-bookings/:id/review')
+  @ApiOperation({
+    summary: 'Your review of this reservation, or null (HTL-23)',
+  })
+  findForBooking(@Param('id') bookingId: string, @CurrentUser() user: AuthUser) {
+    return this.reviews.findForBooking(user, bookingId);
   }
 
   @Patch('reviews/:id')

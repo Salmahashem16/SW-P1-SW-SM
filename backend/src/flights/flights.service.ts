@@ -23,6 +23,10 @@ import { UpdateCabinDto } from './dto/update-cabin.dto';
 import { UpdateBaggagePolicyDto } from './dto/update-baggage-policy.dto';
 import { FlightBooking } from '../bookings/schemas/flight-booking.schema';
 import { SearchFlightsDto } from './dto/search-flights.dto';
+import { FlightCancellationService } from '../bookings/flight-bookings/flight-cancellation.service';
+import { DomainEvents } from '../common/events/domain-events';
+import { ImageStorageService } from '../common/uploads/image-storage.service';
+import type { UploadedImage } from '../common/uploads/image-upload';
 
 @Injectable()
 export class FlightsService {
@@ -37,6 +41,9 @@ export class FlightsService {
     private readonly flightModel: Model<Flight>,
     @InjectModel(FlightBooking.name)
     private readonly flightBookingModel: Model<FlightBooking>,
+    private readonly flightCancellations: FlightCancellationService,
+    private readonly events: DomainEvents,
+    private readonly imageStorage: ImageStorageService,
   ) {}
 
   async getAirports() {
@@ -168,6 +175,117 @@ export class FlightsService {
     }
   }
 
+  // FLT-01 / GEN-08: Upload or replace the airline logo.
+async uploadAirlineLogo(
+  id: string,
+  file: UploadedImage | undefined,
+  user: AuthUser,
+) {
+  if (!Types.ObjectId.isValid(id)) {
+    throw new NotFoundException('Airline not found');
+  }
+
+  this.assertAirlineOwnership(user, id);
+
+  await this.getAirline(id);
+
+  if (!file) {
+    throw new BadRequestException(
+      'Please select a logo image',
+    );
+  }
+
+  const [saved] = await this.imageStorage.saveAll([file]);
+
+  try {
+    return await this.updateAirline(
+      id,
+      {
+        logo: saved.url,
+      },
+      user,
+    );
+  } catch (error) {
+    await this.imageStorage.remove(saved.filename);
+    throw error;
+  }
+}
+
+// FLT-01: Remove the current airline logo.
+async removeAirlineLogo(
+  id: string,
+  user: AuthUser,
+) {
+  if (!Types.ObjectId.isValid(id)) {
+    throw new NotFoundException('Airline not found');
+  }
+
+  this.assertAirlineOwnership(user, id);
+
+  const airline = await this.airlineModel
+    .findByIdAndUpdate(
+      id,
+      {
+        $set: {
+          logo: null,
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+      },
+    )
+    .exec();
+
+  if (!airline) {
+    throw new NotFoundException('Airline not found');
+  }
+
+  return airline;
+}
+
+  // FLT-30: Automatically mark scheduled flights as departed.
+async markDepartedFlights(
+  now: Date = new Date(),
+): Promise<number> {
+  const result = await this.flightModel
+    .updateMany(
+      {
+        status: 'Scheduled',
+        departureAt: { $lte: now },
+      },
+      {
+        $set: {
+          status: 'Departed',
+        },
+      },
+    )
+    .exec();
+
+  return result.modifiedCount;
+}
+
+async getMyAirlineFlights(user: AuthUser) {
+  if (
+    user.role !== 'airlineModerator' ||
+    user.providerType !== 'airline' ||
+    !user.providerId ||
+    !Types.ObjectId.isValid(user.providerId)
+  ) {
+    throw new ForbiddenException(
+      'You are not assigned to an airline',
+    );
+  }
+
+  return this.flightModel
+    .find({
+      airlineId: user.providerId,
+    })
+    .sort({ departureAt: 1 })
+    .lean()
+    .exec();
+}
+
 async getFlightDetails(flightId: string) {
   if (!Types.ObjectId.isValid(flightId)) {
     throw new NotFoundException('Flight not found');
@@ -200,7 +318,10 @@ async getFlightDetails(flightId: string) {
     throw new NotFoundException('Flight not found');
   }
 
-  if (flight.status !== 'Scheduled') {
+  if (
+    flight.status !== 'Scheduled' ||
+    new Date(flight.departureAt).getTime() <= Date.now()
+  ) {
     throw new NotFoundException(
       'Flight is not available for booking',
     );
@@ -712,6 +833,14 @@ async updateFlight(
       );
     }
 
+    // FLT-05 / GEN-01: tell passengers with Confirmed bookings.
+    await this.notifyScheduleChange(
+      flight,
+      updated,
+      departureAirport,
+      arrivalAirport,
+    );
+
     return updated;
   } catch (error) {
     if (
@@ -728,6 +857,58 @@ async updateFlight(
     throw error;
   }
 }
+
+  /**
+   * FLT-05: "Any time change sends an in-app notification to passengers with
+   * Confirmed bookings." Times are shown in each airport's local time
+   * (GEN-06). Airports can't change once a flight has bookings, so the
+   * current airports are also the old ones for every booked passenger.
+   */
+  private async notifyScheduleChange(
+    before: { departureAt: Date; arrivalAt: Date },
+    after: { _id: Types.ObjectId; flightNumber: string; departureAt: Date; arrivalAt: Date },
+    departureAirport: { code: string; timeZone: string },
+    arrivalAirport: { code: string; timeZone: string },
+  ): Promise<void> {
+    const departureChanged =
+      before.departureAt.getTime() !== after.departureAt.getTime();
+    const arrivalChanged =
+      before.arrivalAt.getTime() !== after.arrivalAt.getTime();
+    if (!departureChanged && !arrivalChanged) {
+      return;
+    }
+
+    const userIds: Types.ObjectId[] = await this.flightBookingModel
+      .distinct('userId', {
+        'segments.flightId': after._id,
+        status: 'confirmed',
+      })
+      .exec();
+    if (userIds.length === 0) {
+      return;
+    }
+
+    const format = (date: Date, airport: { code: string; timeZone: string }) =>
+      `${new Intl.DateTimeFormat('en-GB', {
+        timeZone: airport.timeZone,
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(date)} (${airport.code} local time)`;
+
+    void this.events.emit('flight.scheduleChanged', {
+      flightId: after._id.toString(),
+      flightNumber: after.flightNumber,
+      userIds: userIds.map((id) => id.toString()),
+      oldDeparture: format(before.departureAt, departureAirport),
+      newDeparture: format(after.departureAt, departureAirport),
+      oldArrival: format(before.arrivalAt, arrivalAirport),
+      newArrival: format(after.arrivalAt, arrivalAirport),
+    });
+  }
 
   async addCabin(
     flightId: string,
@@ -1004,30 +1185,21 @@ async cancelFlight(
     );
   }
 
-  if (flight.status !== 'Scheduled') {
-    throw new BadRequestException(
-      'Only Scheduled flights can be cancelled',
-    );
-  }
-
-  // Temporary safety check until bookings include flight references.
-  // This checks the entire airline, not the specific flight.
-  const activeBookings = await this.flightBookingModel.exists({
-    airlineId: flight.airlineId,
-    status: { $in: ['pendingPayment', 'confirmed'] },
-  });
-
-  if (activeBookings) {
-    throw new ConflictException(
-      'Cancellation is temporarily blocked because this airline has active bookings',
-    );
-  }
+  if (
+  flight.status !== 'Scheduled' ||
+  flight.departureAt.getTime() <= Date.now()
+) {
+  throw new BadRequestException(
+    'Only future Scheduled flights can be cancelled',
+  );
+}
 
   const cancelled = await this.flightModel
     .findOneAndUpdate(
       {
         _id: flightId,
         status: 'Scheduled',
+        departureAt: { $gt: new Date() },
       },
       {
         $set: {
@@ -1047,9 +1219,149 @@ async cancelFlight(
     );
   }
 
-  return cancelled;
+  // FLT-06: Confirmed bookings on this flight become Cancelled with a 100%
+  // refund (PAY-03), pending holds are released, passengers are notified.
+  const affectedBookings =
+    await this.flightCancellations.cancelBookingsForFlight(cancelled._id);
+
+  return { ...cancelled.toObject(), affectedBookings };
 }
 
+/** FLT-06: what cancelling this flight would do, shown before confirming. */
+async previewFlightCancellation(
+  flightId: string,
+  user: AuthUser,
+) {
+  const flight = await this.getOwnedFlight(flightId, user);
+
+  return {
+    flightId: String(flight._id),
+    flightNumber: flight.flightNumber,
+    status: flight.status,
+    ...(await this.flightCancellations.previewImpact(flight._id)),
+  };
+}
+
+async getFlightBookings(
+  flightId: string,
+  user: AuthUser,
+) {
+  const flight = await this.getOwnedFlight(
+    flightId,
+    user,
+  );
+
+  const bookings = await this.flightBookingModel
+    .find({
+      'segments.flightId': flight._id,
+    })
+    .select(
+      'bookingReference status totalAmount currency segments passengers createdAt',
+    )
+    .sort({ createdAt: -1 })
+    .lean()
+    .exec();
+
+  return bookings.map((booking) => ({
+    id: booking._id,
+    bookingReference: booking.bookingReference,
+    status: booking.status,
+    totalAmount: booking.totalAmount,
+    currency: booking.currency,
+    createdAt: booking.createdAt,
+    passengerCount: booking.passengers?.length ?? 0,
+    cabinClass: booking.segments?.find(
+      (segment) =>
+        segment.flightId.toString() === flightId,
+    )?.cabinClass,
+  }));
+}
+
+async exportFlightPassengers(
+  flightId: string,
+  user: AuthUser,
+): Promise<string> {
+  const flight = await this.getOwnedFlight(
+    flightId,
+    user,
+  );
+
+  const bookings = await this.flightBookingModel
+    .find({
+      'segments.flightId': flight._id,
+      status: 'confirmed',
+    })
+    .select('bookingReference segments passengers')
+    .lean()
+    .exec();
+
+  const rows: string[][] = [
+    [
+      'Booking Reference',
+      'First Name',
+      'Last Name',
+      'Passenger Type',
+      'Cabin Class',
+    ],
+  ];
+
+  for (const booking of bookings) {
+    const segment = booking.segments?.find(
+      (item) =>
+        item.flightId.toString() === flightId,
+    );
+
+    for (const passenger of booking.passengers ?? []) {
+      rows.push([
+        booking.bookingReference ?? '',
+        passenger.firstName,
+        passenger.lastName,
+        passenger.passengerType ?? '',
+        segment?.cabinClass ?? '',
+      ]);
+    }
+  }
+
+  return rows
+    .map((row) =>
+      row.map((value) => this.escapeCsv(value)).join(','),
+    )
+    .join('\r\n');
+}
+private async getOwnedFlight(
+  flightId: string,
+  user: AuthUser,
+) {
+  if (!Types.ObjectId.isValid(flightId)) {
+    throw new NotFoundException('Flight not found');
+  }
+
+  const flight = await this.flightModel
+    .findById(flightId)
+    .exec();
+
+  if (!flight) {
+    throw new NotFoundException('Flight not found');
+  }
+
+  this.assertAirlineOwnership(
+    user,
+    flight.airlineId.toString(),
+  );
+
+  return flight;
+}
+
+private escapeCsv(value: unknown): string {
+  let text = String(value ?? '');
+
+  // Prevent spreadsheet formula injection.
+  if (/^[\s]*[=+\-@]|^[\t\r\n]/.test(text)) {
+    text = "'" + text;
+  }
+
+  return `"${text.replace(/"/g, '""')}"`;
+}
   private assertAirlineOwnership(
     user: AuthUser,
     airlineId: string,
