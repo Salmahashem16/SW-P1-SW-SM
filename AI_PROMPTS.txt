@@ -651,3 +651,134 @@ control and validation errors). The script's two failed checks on the
 first run were mistakes in the test itself and were corrected. All test
 accounts and data were deleted afterwards.
 ================================================
+================================================
+Date: 2026-12-07
+Student: Salma Mohamed Hashem (Member 1 - Accounts, Authentication & Administration frontend)
+Tool: Claude Code
+Related Requirement: Frontend planning for all members (ACC, BLG, FLT, HTL, ITN, PAY, GEN)
+
+Prompt:
+From the project description PDF and the requirements workbook, tell me in
+bullet points what needs to be done for the frontend. Divide the work onto 6
+members without the bonus requirements, check it matches what we have
+implemented in the backend, and give me a table of what each member needs
+to do with the requirement IDs, in order from Member 1 to Member 6.
+
+How the output was used:
+Used the table to split the frontend work between the six members. Member 1
+(me) took the shared foundation (layout, header, API client, auth guard,
+shared UI components and theme) plus the ACC, admin and GEN-01 pages, so the
+other members could build their pages on top of it. Checked the backend gaps
+it listed against the repo before sharing the split with the team.
+================================================
+================================================
+Date: 2026-12-08
+Student: Salma Mohamed Hashem (Member 1 - Accounts, Authentication & Administration frontend)
+Tool: Claude Code
+Related Requirement: ACC-01, ACC-04, ACC-06, ACC-08, ACC-09, ACC-10, ACC-11, ACC-12, ACC-13, ACC-14, ACC-15, ACC-16, ACC-17, ACC-19, GEN-01, GEN-02, GEN-03, GEN-04, GEN-05, GEN-07, GEN-08
+
+Prompt:
+Now create a patch file for my frontend part as Member 1.
+
+How the output was used:
+Reviewed the patch, applied it in VS Code on
+feature/FE-member1-foundation-accounts-admin and opened a pull request into
+develop (merged as #59). It contains: the root layout, header with the
+notification bell, footer, error / loading / not-found pages; the API
+client that uses HTTP-only cookies and refreshes the session (no tokens in
+localStorage, ACC-19); the Protected role guard that sends guests to login
+(ACC-10, ACC-11); login, register, profile, change password and deactivate
+account pages; the admin dashboard with accounts (suspend / reactivate,
+reset password), provider status, new moderator, audit logs and read-only
+bookings pages; the notifications page; and the shared UI components the
+other members reuse (Button, form fields with field errors, ConfirmDialog,
+EmptyState, Pagination with page size 10, Toast, Badge, PageHeader, Card,
+ImageUploader, FilterBar, DataTable). Checked it with the TypeScript check,
+ESLint and the production build, then ran it locally against my backend.
+================================================
+================================================
+Date: 2026-12-08
+Student: Salma Mohamed Hashem (Member 1 - Accounts, Authentication & Administration frontend)
+Tool: Claude Code
+Related Requirement: Local setup (backend start-up fix used by all members)
+
+Prompt:
+Screenshots and terminal errors while running the project locally:
+"Could not resolve host", "server is not responding", "Cannot find module
+'stripe'", "The application exited with code 1" and
+UnknownDependenciesException. Then: how to start the frontend, how to commit
+the backend change first in a new branch, and how to push the frontend.
+
+How the output was used:
+Ran npm install in backend so the stripe package was installed. The
+UnknownDependenciesException came from RefundsService injecting itself, so
+I removed the self-injection on fix/refunds-self-injection (merged as #58)
+and the backend started. Started the frontend with npm run dev, then
+committed and pushed the backend fix and the frontend on separate branches
+following the steps given.
+================================================
+================================================
+Date: 2026-12-10
+Student: Salma Mohamed Hashem (Member 1 - Accounts, Authentication & Administration frontend)
+Tool: Claude Code
+Related Requirement: Review of Members 1-4 frontend (GEN-09 report button, booking hand-off)
+
+Prompt:
+Check the repo for the frontend parts and tell me if something is missing
+from Members 1, 2, 3 and 4.
+
+How the output was used:
+Received a per-member list of what was present and missing. Confirmed my
+Member 1 pages were complete, and passed the findings to the team: the
+shared ReportButton (GEN-09) was not yet used on every page that needs it,
+and the Book buttons on the flight and hotel pages were waiting for
+Member 5's booking pages.
+================================================
+================================================
+Date: 2026-12-11
+Student: Salma Mohamed Hashem (Member 6 - Itineraries frontend)
+Tool: Claude Code
+Related Requirement: ITN-01, ITN-03, ITN-05, ITN-07, ITN-08, ITN-09, ITN-10, ITN-12, ITN-14, ITN-16, ITN-18, ITN-20, ITN-21, ITN-25, ITN-26, GEN-08, GEN-09, GEN-12
+
+Prompt:
+Check the repo and create a patch file for Member 6 (itineraries frontend).
+Just generate the patch file.
+
+How the output was used:
+Reviewed and applied the patch on feature/FE-member6-itineraries. Frontend:
+my itineraries list, create itinerary form (title, countries, start date,
+Public / Private), the itinerary editor (add days with a city, consecutive
+days grouped by city, move and delete days with renumbering, activities
+linked to attractions with JPG/PNG images, non-negative budgets with a
+currency, transport costs, and a budget summary converted to the user's
+preferred currency), hotel and flight search links for each city group,
+public itinerary search by keyword / country / city / number of days, the
+public itinerary page with the author, Copy to my account and Report
+buttons. Backend: a read-only reference module (GET /api/reference/countries,
+/cities and /attractions from the seeded data) so users pick from lists
+instead of typing IDs, and city / minDays / maxDays filters on the public
+itinerary search. Verified with the backend build, the TypeScript check,
+ESLint, the production build and a browser test against a local database:
+form validation, grouping, reorder and delete, image upload, negative
+amount rejected, budget totals, hotel and flight links, search filters,
+guest view, copy as a second user, and a private itinerary returning
+"Page not found" on its public URL.
+================================================
+================================================
+Date: 2026-12-11
+Student: Salma Mohamed Hashem (Member 6 - Itineraries frontend)
+Tool: Claude Code
+Related Requirement: ITN (Member 6 scope) - merge with latest develop
+
+Prompt:
+Tell me how to implement the Member 6 patch file in VS Code, and give me
+the PR description for Member 6.
+
+How the output was used:
+The first patch no longer applied because Member 5's latest pull request
+had also changed backend/src/app.module.ts, so the patch was rebuilt on the
+latest develop (keeping both CurrencyModule and ReferenceModule) and checked
+again with the backend build, TypeScript check and ESLint. Applied it with
+git am in VS Code, pushed the branch and opened the pull request into
+develop using the description, after editing it to match my testing.
+================================================
