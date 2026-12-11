@@ -171,6 +171,18 @@ async function HotelContent({ params, searchParams }: { params: Params; searchPa
                   {hotel.availability.nights === 1 ? "" : "s"}).
                 </p>
                 <RoomPicker availability={hotel.availability} />
+                <div className="space-y-2 rounded-xl border p-4">
+                  <h3 className="font-semibold">Book an available room</h3>
+                  {hotel.availability.rooms.map(room => (
+                    <div key={room.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-2">
+                      <span>{room.name} · {room.totalPrice.toFixed(2)} USD total</span>
+                      <Link className="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700"
+                        href={`/bookings?hotelId=${encodeURIComponent(hotel.id)}&roomId=${encodeURIComponent(room.id)}&checkIn=${encodeURIComponent(hotel.availability!.checkIn)}&checkOut=${encodeURIComponent(hotel.availability!.checkOut)}`}>
+                        Reserve room
+                      </Link>
+                    </div>
+                  ))}
+                </div>
               </>
             ) : (
               !datesError && <p className="text-sm text-muted">Choose your dates to see which rooms are free and the total price.</p>
