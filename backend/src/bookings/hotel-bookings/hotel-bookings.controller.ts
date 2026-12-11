@@ -19,6 +19,7 @@ import {
   AcceptPoliciesDto,
   CreateHotelBookingDto,
   ListMyHotelBookingsQueryDto,
+  QuoteHotelBookingDto,
   TestConfirmPaymentDto,
 } from './dto/hotel-booking.dto';
 import { HotelBookingsService } from './hotel-bookings.service';
@@ -39,6 +40,15 @@ export class HotelBookingsController {
   })
   create(@Body() dto: CreateHotelBookingDto, @CurrentUser() user: AuthUser) {
     return this.bookings.createHold(user, dto);
+  }
+
+  @Post('quote')
+  @Roles('registeredUser')
+  @ApiOperation({
+    summary: 'Price summary for rooms and guests before holding them; holds nothing (HTL-16)',
+  })
+  quote(@Body() dto: QuoteHotelBookingDto) {
+    return this.bookings.quote(dto);
   }
 
   @Get()

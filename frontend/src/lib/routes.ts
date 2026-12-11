@@ -58,6 +58,41 @@ export const hotelPath = (id: string, stay?: { checkIn?: string; checkOut?: stri
 /** Member 4: admin creates a hotel (HTL-01). Lives under /admin for the admin guard. */
 export const adminNewHotelPath = "/admin/hotels/new";
 
+/** Member 5: booking pages. The backend's notification links (GEN-01) use the details paths. */
+const bookingBase = (kind: "flight" | "hotel") =>
+  kind === "flight" ? `${ROUTES.myBookings}/flights` : `${ROUTES.myBookings}/hotels`;
+export const bookingPath = (kind: "flight" | "hotel", id: string) => `${bookingBase(kind)}/${id}`;
+export const bookingConfirmationPath = (kind: "flight" | "hotel", id: string, paymentId?: string) =>
+  `${bookingBase(kind)}/${id}/confirmation${paymentId ? `?paymentId=${encodeURIComponent(paymentId)}` : ""}`;
+/** Flight e-ticket (FLT-23) or hotel voucher (HTL-17), printable. */
+export const bookingDocumentPath = (kind: "flight" | "hotel", id: string) =>
+  `${bookingBase(kind)}/${id}/${kind === "flight" ? "ticket" : "voucher"}`;
+
+/** FLT-19 / FLT-12: start a flight booking from search results or a flight page. */
+export const newFlightBookingPath = (b: {
+  outboundFlightId: string;
+  returnFlightId?: string;
+  cabinClass?: string;
+  adults?: number | string;
+  children?: number | string;
+  infants?: number | string;
+}) => {
+  const q = new URLSearchParams({ outbound: b.outboundFlightId });
+  if (b.returnFlightId) q.set("return", b.returnFlightId);
+  if (b.cabinClass) q.set("cabinClass", b.cabinClass);
+  for (const key of ["adults", "children", "infants"] as const) {
+    if (b[key] !== undefined && b[key] !== "") q.set(key, String(b[key]));
+  }
+  return `${ROUTES.myBookings}/new/flight?${q.toString()}`;
+};
+
+/** HTL-16: start a hotel booking with the rooms picked on the hotel page. */
+export const newHotelBookingPath = (b: { hotelId: string; checkIn: string; checkOut: string; roomIds: string[] }) => {
+  const q = new URLSearchParams({ hotelId: b.hotelId, checkIn: b.checkIn, checkOut: b.checkOut });
+  if (b.roomIds.length) q.set("rooms", b.roomIds.join(","));
+  return `${ROUTES.myBookings}/new/hotel?${q.toString()}`;
+};
+
 /** Where each role lands after logging in. */
 export function homeForRole(role: UserRole): string {
   switch (role) {

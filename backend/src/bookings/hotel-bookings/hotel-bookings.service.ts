@@ -24,6 +24,7 @@ import type { RefundStatus } from '../schemas/hotel-booking.schema';
 import {
   CreateHotelBookingDto,
   ListMyHotelBookingsQueryDto,
+  QuoteHotelBookingDto,
 } from './dto/hotel-booking.dto';
 import {
   assertGuestsFit,
@@ -60,33 +61,8 @@ export class HotelBookingsService {
    * request.
    */
   async createHold(user: AuthUser, dto: CreateHotelBookingDto) {
-    const stay = parseRange(dto.checkIn, dto.checkOut, {
-      fromField: 'checkIn',
-      toField: 'checkOut',
-      notInPast: true,
-    });
-    const hotelId = toObjectId(dto.hotelId, 'Hotel');
-
-    const selections: RoomSelection[] = dto.rooms.map((room) => ({
-      roomId: String(toObjectId(room.roomId, 'Room')),
-      adults: room.adults,
-      children: room.children ?? [],
-    }));
-    const roomIds = selections.map((s) => new Types.ObjectId(s.roomId));
-
-    if (new Set(selections.map((s) => s.roomId)).size !== selections.length) {
-      throw new BadRequestException('Each room can be selected only once');
-    }
-
-    // Hotel active, rooms in this hotel, open and not occupied (Member 4).
-    const rooms = await this.inventory.assertRoomsBookable(hotelId, roomIds, stay);
-    const roomsById = new Map(rooms.map((room) => [String(room._id), room]));
-    assertGuestsFit(selections, roomsById);
-
-    const hotel = await this.hotelModel.findById(hotelId).lean().exec();
-    const nights = nightsBetween(stay.from, stay.to);
-    const prices = selections.map((s) => roomsById.get(s.roomId)!.pricePerNight);
-    const { subtotals, total } = priceStay(prices, nights);
+    const { stay, hotelId, selections, roomIds, roomsById, hotel, nights, subtotals, total } =
+      await this.priceSelection(dto);
 
     const booking = await this.bookingModel.create({
       userId: new Types.ObjectId(user.userId),
@@ -123,6 +99,79 @@ export class HotelBookingsService {
     await this.releaseIfRaced(booking._id, roomIds, stay);
 
     return this.toResponse(booking.toObject() as BookingDoc, hotel);
+  }
+
+  /**
+   * HTL-16: the price summary for these rooms, guests and dates, with the
+   * policies that would apply. Runs every check createHold() runs (rooms
+   * free, guests fit) but holds nothing.
+   */
+  async quote(dto: QuoteHotelBookingDto) {
+    const { stay, selections, roomsById, hotel, nights, subtotals, total } =
+      await this.priceSelection(dto);
+
+    return {
+      hotel: hotel
+        ? { id: String(hotel._id), name: hotel.name, city: hotel.city, country: hotel.country }
+        : null,
+      checkIn: formatDay(stay.from),
+      checkOut: formatDay(stay.to),
+      nights,
+      rooms: selections.map((s, i) => {
+        const room = roomsById.get(s.roomId)!;
+        return {
+          roomId: s.roomId,
+          name: room.name,
+          type: room.type ?? null,
+          maxOccupancy: room.maxOccupancy,
+          pricePerNight: room.pricePerNight,
+          adults: s.adults,
+          children: s.children,
+          subtotal: subtotals[i],
+        };
+      }),
+      totalAmount: total,
+      currency: PLATFORM_CURRENCY,
+      checkInTime: hotel?.checkInTime ?? null,
+      checkOutTime: hotel?.checkOutTime ?? null,
+      cancellationTiers: [...(hotel?.cancellationTiers ?? [])]
+        .map((t) => ({ daysBeforeCheckIn: t.daysBeforeCheckIn, refundPercentage: t.refundPercentage }))
+        .sort((a, b) => b.daysBeforeCheckIn - a.daysBeforeCheckIn),
+      holdMinutes: 10,
+    };
+  }
+
+  /** Shared by createHold() and quote(): validate the selection and price it. */
+  private async priceSelection(dto: CreateHotelBookingDto) {
+    const stay = parseRange(dto.checkIn, dto.checkOut, {
+      fromField: 'checkIn',
+      toField: 'checkOut',
+      notInPast: true,
+    });
+    const hotelId = toObjectId(dto.hotelId, 'Hotel');
+
+    const selections: RoomSelection[] = dto.rooms.map((room) => ({
+      roomId: String(toObjectId(room.roomId, 'Room')),
+      adults: room.adults,
+      children: room.children ?? [],
+    }));
+    const roomIds = selections.map((s) => new Types.ObjectId(s.roomId));
+
+    if (new Set(selections.map((s) => s.roomId)).size !== selections.length) {
+      throw new BadRequestException('Each room can be selected only once');
+    }
+
+    // Hotel active, rooms in this hotel, open and not occupied (Member 4).
+    const rooms = await this.inventory.assertRoomsBookable(hotelId, roomIds, stay);
+    const roomsById = new Map(rooms.map((room) => [String(room._id), room]));
+    assertGuestsFit(selections, roomsById);
+
+    const hotel = await this.hotelModel.findById(hotelId).lean().exec();
+    const nights = nightsBetween(stay.from, stay.to);
+    const prices = selections.map((s) => roomsById.get(s.roomId)!.pricePerNight);
+    const { subtotals, total } = priceStay(prices, nights);
+
+    return { stay, hotelId, selections, roomIds, roomsById, hotel, nights, subtotals, total };
   }
 
   private async releaseIfRaced(
@@ -545,6 +594,7 @@ export class HotelBookingsService {
       refundPercentage: booking.refundPercentage ?? null,
       refundAmount: booking.refundAmount ?? null,
       refundStatus: booking.refundStatus ?? 'none',
+      refundId: booking.refundId ?? null,
       createdAt: booking.createdAt,
     };
   }

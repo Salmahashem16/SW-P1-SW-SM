@@ -3,23 +3,24 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo } from "react";
 
-import { Button } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { formatMoney } from "@/lib/format";
 import type { AvailableRooms } from "@/lib/hotel-types";
 import { HOTEL_CURRENCY } from "@/lib/hotel-types";
+import { newHotelBookingPath } from "@/lib/routes";
 
 /**
  * HTL-15: every room free for the stay (type, beds, max guests, price per
  * night and total), and select one or more to book. The selection is kept
- * in the URL (?rooms=id1,id2) next to checkIn/checkOut, so the booking step
- * (HTL-16, Member 5) can read it from there.
+ * in the URL (?rooms=id1,id2) next to checkIn/checkOut, and "Book selected
+ * rooms" carries it to the booking step (HTL-16, Member 5).
  */
 export function RoomPicker({ availability }: { availability: AvailableRooms }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const { rooms, nights } = availability;
+  const { rooms, nights, hotelId, checkIn, checkOut } = availability;
 
   const selected = useMemo(() => {
     const ids = new Set((params.get("rooms") ?? "").split(",").filter(Boolean));
@@ -90,14 +91,13 @@ export function RoomPicker({ availability }: { availability: AvailableRooms }) {
             <span className="font-semibold">{formatMoney(total, HOTEL_CURRENCY)}</span> total
           </p>
         )}
-        {/*
-          Hand-off to hotel booking (HTL-16, Member 5): replace this button with a
-          link to the booking page. It can read hotel id, checkIn, checkOut and
-          rooms (comma-separated room ids) from this page's URL.
-        */}
-        <Button disabled title="Booking is completed in the booking step">
-          Book selected rooms
-        </Button>
+        {selected.length === 0 ? (
+          <Button disabled>Book selected rooms</Button>
+        ) : (
+          <ButtonLink href={newHotelBookingPath({ hotelId, checkIn, checkOut, roomIds: selected.map((r) => r.id) })}>
+            Book selected rooms
+          </ButtonLink>
+        )}
       </div>
     </div>
   );

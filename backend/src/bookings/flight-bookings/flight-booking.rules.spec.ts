@@ -88,3 +88,74 @@ describe('flight booking rules', () => {
     expect(generateFlightBookingReference()).toMatch(/^FLT-[A-Z2-9]{8}$/);
   });
 });
+
+import {
+  computeFlightCancellation,
+  flightBookingGroup,
+} from './flight-booking.rules';
+
+describe('flight booking groups (FLT-25)', () => {
+  const now = new Date('2027-01-10T00:00:00.000Z');
+  const later = new Date('2027-01-20T00:00:00.000Z');
+  const earlier = new Date('2027-01-01T00:00:00.000Z');
+
+  it('puts live holds and future trips in upcoming', () => {
+    expect(flightBookingGroup({ status: 'pendingPayment', holdExpiresAt: later }, now)).toBe('upcoming');
+    expect(flightBookingGroup({ status: 'confirmed', lastArrivalAt: later }, now)).toBe('upcoming');
+  });
+
+  it('puts finished trips in past', () => {
+    expect(flightBookingGroup({ status: 'confirmed', lastArrivalAt: earlier }, now)).toBe('past');
+    expect(flightBookingGroup({ status: 'completed' }, now)).toBe('past');
+  });
+
+  it('puts cancelled bookings and expired holds in cancelled', () => {
+    expect(flightBookingGroup({ status: 'cancelled' }, now)).toBe('cancelled');
+    expect(flightBookingGroup({ status: 'pendingPayment', holdExpiresAt: earlier }, now)).toBe('cancelled');
+  });
+});
+
+describe('computeFlightCancellation (FLT-26)', () => {
+  const now = new Date('2027-01-10T00:00:00.000Z');
+  const segment = (flightId: string, subtotal: number, hours: number, pct: number) => ({
+    flightId,
+    flightNumber: flightId.toUpperCase(),
+    subtotal,
+    cancellationPolicy: { cancellationDeadlineHours: hours, refundPercentage: pct },
+  });
+
+  it('refunds each segment by its policy and reports the earliest deadline', () => {
+    const flights = new Map([
+      ['a', { departureAt: new Date('2027-01-15T10:00:00.000Z'), status: 'Scheduled' }],
+      ['b', { departureAt: new Date('2027-01-20T10:00:00.000Z'), status: 'Scheduled' }],
+    ]);
+    const quote = computeFlightCancellation(
+      [segment('a', 200, 24, 50), segment('b', 100, 48, 100)],
+      flights,
+      300,
+      now,
+    );
+    expect(quote.eligible).toBe(true);
+    expect(quote.refundAmount).toBe(200);
+    expect(quote.refundPercentage).toBeCloseTo(66.67, 2);
+    expect(quote.deadline?.toISOString()).toBe('2027-01-14T10:00:00.000Z');
+    expect(quote.segments.map((s) => s.refundAmount)).toEqual([100, 100]);
+  });
+
+  it('is not eligible after the deadline', () => {
+    const flights = new Map([
+      ['a', { departureAt: new Date('2027-01-10T12:00:00.000Z'), status: 'Scheduled' }],
+    ]);
+    const quote = computeFlightCancellation([segment('a', 200, 24, 50)], flights, 200, now);
+    expect(quote.eligible).toBe(false);
+    expect(quote.reason).toBe('The cancellation deadline has passed');
+  });
+
+  it('is not eligible when the flight is no longer scheduled', () => {
+    const flights = new Map([
+      ['a', { departureAt: new Date('2027-02-10T12:00:00.000Z'), status: 'Cancelled' }],
+    ]);
+    const quote = computeFlightCancellation([segment('a', 200, 24, 50)], flights, 200, now);
+    expect(quote.eligible).toBe(false);
+  });
+});

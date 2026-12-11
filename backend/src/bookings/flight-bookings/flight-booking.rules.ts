@@ -151,3 +151,171 @@ export function generateFlightBookingReference(): string {
   }
   return `FLT-${code}`;
 }
+
+/*
+ * FLT-25: "My bookings" groups, the same three as hotel reservations (HTL-20).
+ * Upcoming: paid or still-held trips that haven't ended. Past: completed
+ * trips. Cancelled: cancelled bookings and expired holds.
+ */
+export const FLIGHT_BOOKING_GROUPS = ['upcoming', 'past', 'cancelled'] as const;
+export type FlightBookingGroup = (typeof FLIGHT_BOOKING_GROUPS)[number];
+
+export function flightBookingGroup(
+  booking: {
+    status: BookingStatus;
+    holdExpiresAt?: Date | null;
+    lastArrivalAt?: Date | null;
+  },
+  now: Date = new Date(),
+): FlightBookingGroup {
+  const status = effectiveFlightStatus(booking, now);
+  if (status === 'cancelled' || status === 'expired') return 'cancelled';
+  if (status === 'completed') return 'past';
+  return 'upcoming';
+}
+
+/** Mongo filter matching flightBookingGroup() for list queries. */
+export function flightBookingGroupFilter(
+  group: FlightBookingGroup,
+  now: Date = new Date(),
+): Record<string, unknown> {
+  switch (group) {
+    case 'upcoming':
+      return {
+        $or: [
+          { status: 'confirmed', lastArrivalAt: { $gt: now } },
+          { status: 'pendingPayment', holdExpiresAt: { $gt: now } },
+        ],
+      };
+    case 'past':
+      return {
+        $or: [
+          { status: 'completed' },
+          { status: 'confirmed', lastArrivalAt: { $lte: now } },
+        ],
+      };
+    case 'cancelled':
+      return {
+        $or: [
+          { status: { $in: ['cancelled', 'expired'] } },
+          { status: 'pendingPayment', holdExpiresAt: { $lte: now } },
+        ],
+      };
+  }
+}
+
+export interface CancellationSegmentInput {
+  flightId: string;
+  flightNumber: string | null;
+  subtotal: number | null;
+  cancellationPolicy: {
+    cancellationDeadlineHours: number;
+    refundPercentage: number;
+  } | null;
+}
+
+export interface CancellationFlightState {
+  departureAt: Date;
+  status: string;
+}
+
+export interface FlightCancellationQuote {
+  eligible: boolean;
+  /** Why the booking can't be cancelled now; null when it can. */
+  reason: string | null;
+  refundAmount: number;
+  refundPercentage: number;
+  /** The earliest deadline across segments: after it, cancelling is refused. */
+  deadline: Date | null;
+  segments: {
+    flightId: string;
+    flightNumber: string | null;
+    departureAt: Date | null;
+    deadline: Date | null;
+    refundPercentage: number | null;
+    subtotal: number | null;
+    refundAmount: number | null;
+  }[];
+}
+
+/**
+ * FLT-26: the refund for cancelling a whole booking now. Used by both the
+ * preview and the cancellation itself so they can never disagree. Every
+ * segment must still be Scheduled and before its airline's deadline.
+ */
+export function computeFlightCancellation(
+  segments: CancellationSegmentInput[],
+  flightsById: Map<string, CancellationFlightState>,
+  totalAmount: number,
+  now: Date = new Date(),
+): FlightCancellationQuote {
+  let reason: string | null = null;
+  let refund = 0;
+  let earliest: Date | null = null;
+  const details: FlightCancellationQuote['segments'] = [];
+
+  if (segments.length === 0) {
+    reason = 'Booking segments are unavailable';
+  }
+
+  for (const segment of segments) {
+    const policy = segment.cancellationPolicy;
+    const flight = flightsById.get(segment.flightId);
+
+    if (!policy || !flight || segment.subtotal == null) {
+      reason ??= 'Cancellation policy or flight details unavailable';
+      details.push({
+        flightId: segment.flightId,
+        flightNumber: segment.flightNumber,
+        departureAt: flight?.departureAt ?? null,
+        deadline: null,
+        refundPercentage: null,
+        subtotal: segment.subtotal,
+        refundAmount: null,
+      });
+      continue;
+    }
+
+    const deadline = new Date(
+      flight.departureAt.getTime() - policy.cancellationDeadlineHours * 60 * 60 * 1000,
+    );
+    const hoursBeforeDeparture =
+      (flight.departureAt.getTime() - now.getTime()) / (1000 * 60 * 60);
+
+    if (flight.status !== 'Scheduled') {
+      reason ??= 'Flight is no longer eligible for customer cancellation';
+    } else if (
+      hoursBeforeDeparture <= 0 ||
+      hoursBeforeDeparture < policy.cancellationDeadlineHours
+    ) {
+      reason ??= 'The cancellation deadline has passed';
+    }
+
+    const segmentRefund = segment.subtotal * (policy.refundPercentage / 100);
+    refund += segmentRefund;
+    if (!earliest || deadline < earliest) earliest = deadline;
+
+    details.push({
+      flightId: segment.flightId,
+      flightNumber: segment.flightNumber,
+      departureAt: flight.departureAt,
+      deadline,
+      refundPercentage: policy.refundPercentage,
+      subtotal: segment.subtotal,
+      refundAmount: toCents(segmentRefund),
+    });
+  }
+
+  const refundAmount = Math.min(totalAmount, Math.round(refund * 100) / 100);
+  const refundPercentage =
+    totalAmount > 0 ? Math.round((refundAmount / totalAmount) * 10000) / 100 : 0;
+
+  return {
+    eligible: reason === null,
+    reason,
+    refundAmount,
+    refundPercentage,
+    deadline: earliest,
+    segments: details,
+  };
+}
