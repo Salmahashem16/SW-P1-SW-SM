@@ -2,9 +2,11 @@ import { Suspense } from "react";
 import Link from "next/link";
 
 import FlightSearchForm from "@/components/flights/FlightSearchForm";
+import { RoundTripProvider, SelectFlightButton } from "@/components/flights/RoundTripSelector";
+import { ButtonLink } from "@/components/ui/Button";
 
 import { serverApi, toQuery } from "@/lib/server-api";
-import { ROUTES } from "@/lib/routes";
+import { newFlightBookingPath, ROUTES } from "@/lib/routes";
 
 import {
   FLIGHT_SEARCH_KEYS,
@@ -177,24 +179,45 @@ async function FlightSearchContent({
         </p>
       )}
 
-      {results && (
-        <>
-          <FlightResults
-            title="Outbound flights"
-            leg={results.outbound}
-            airportMap={airportMap}
-            airlineMap={airlineMap}
-          />
+      {results && !results.inbound && (
+        <FlightResults
+          title="Outbound flights"
+          leg={results.outbound}
+          airportMap={airportMap}
+          airlineMap={airlineMap}
+          mode="one-way"
+          search={defaults}
+        />
+      )}
 
-          {results.inbound && (
+      {results?.inbound && (
+        <RoundTripProvider
+          cabinClass={defaults.cabinClass}
+          pax={{ adults: defaults.adults, children: defaults.children, infants: defaults.infants }}
+        >
+          <div className="space-y-8">
+            <FlightResults
+              title="Outbound flights"
+              leg={results.outbound}
+              airportMap={airportMap}
+              airlineMap={airlineMap}
+              mode="outbound"
+              search={defaults}
+            />
             <FlightResults
               title="Return flights"
               leg={results.inbound}
               airportMap={airportMap}
               airlineMap={airlineMap}
+              mode="return"
+              search={defaults}
             />
-          )}
+          </div>
+        </RoundTripProvider>
+      )}
 
+      {results && (
+        <>
           {totalPages > 1 && (
             <nav
               aria-label="Flight results pagination"
@@ -234,6 +257,9 @@ interface ResultsProps {
   leg: FlightLeg;
   airportMap: Map<string, Airport>;
   airlineMap: Map<string, string>;
+  /** one-way: Book buttons; outbound/return: pick one of each (FLT-12). */
+  mode: "one-way" | "outbound" | "return";
+  search: Record<string, string>;
 }
 
 function FlightResults({
@@ -241,6 +267,8 @@ function FlightResults({
   leg,
   airportMap,
   airlineMap,
+  mode,
+  search,
 }: ResultsProps) {
   return (
     <section className="space-y-4">
@@ -356,12 +384,38 @@ function FlightResults({
                 </p>
               </div>
 
-              <Link
-                href={`${ROUTES.flights}/${flight._id}`}
-                className="rounded-lg bg-blue-600 px-5 py-3 text-white hover:bg-blue-700"
-              >
-                View flight
-              </Link>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  href={`${ROUTES.flights}/${flight._id}`}
+                  className="rounded-lg border border-border px-5 py-2 hover:bg-surface"
+                >
+                  View flight
+                </Link>
+                {mode === "one-way" ? (
+                  <ButtonLink
+                    href={newFlightBookingPath({
+                      outboundFlightId: flight._id,
+                      cabinClass: flight.selectedCabin.cabinClass,
+                      adults: search.adults,
+                      children: search.children,
+                      infants: search.infants,
+                    })}
+                  >
+                    Book
+                  </ButtonLink>
+                ) : (
+                  <SelectFlightButton
+                    leg={mode}
+                    flight={{
+                      id: flight._id,
+                      flightNumber: flight.flightNumber,
+                      route: `${departure?.code ?? "?"} → ${arrival?.code ?? "?"}`,
+                      departureAt: flight.departureAt,
+                      arrivalAt: flight.arrivalAt,
+                    }}
+                  />
+                )}
+              </div>
             </div>
           </article>
         );

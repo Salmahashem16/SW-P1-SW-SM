@@ -17,6 +17,7 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import {
   CreateFlightBookingDto,
   ListMyFlightBookingsQueryDto,
+  QuoteFlightBookingDto,
 } from './dto/flight-booking.dto';
 import { FlightBookingsService } from './flight-bookings.service';
 
@@ -37,9 +38,19 @@ export class FlightBookingsController {
     return this.bookings.createHold(user, dto);
   }
 
+  @Post('quote')
+  @Roles('registeredUser')
+  @ApiOperation({
+    summary:
+      'Price summary for a one-way or round trip before holding seats; holds nothing (FLT-21)',
+  })
+  quote(@Body() dto: QuoteFlightBookingDto) {
+    return this.bookings.quote(dto);
+  }
+
   @Get()
   @Roles('registeredUser')
-  @ApiOperation({ summary: 'My flight bookings (FLT-25)' })
+  @ApiOperation({ summary: 'My flight bookings: upcoming, past or cancelled (FLT-25)' })
   listMine(@Query() query: ListMyFlightBookingsQueryDto, @CurrentUser() user: AuthUser) {
     return this.bookings.listMine(user, query);
   }
@@ -50,6 +61,15 @@ export class FlightBookingsController {
   getOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.bookings.getOne(user, id);
   }
+  @Get(':id/cancellation-preview')
+  @Roles('registeredUser')
+  @ApiOperation({
+    summary: 'Refund and deadline if you cancelled now; changes nothing (FLT-26)',
+  })
+  cancellationPreview(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.bookings.cancellationPreview(user, id);
+  }
+
 @Post(':id/cancel')
 @Roles('registeredUser')
 @ApiOperation({

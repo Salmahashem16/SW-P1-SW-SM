@@ -5,12 +5,15 @@ import {
   ArrayMinSize,
   IsArray,
   IsIn,
+  IsInt,
   IsMongoId,
   IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 
@@ -19,7 +22,8 @@ import { CABIN_CLASSES } from '../../../flights/schemas/flight.schema';
 import type { CabinClass } from '../../../flights/schemas/flight.schema';
 import { PASSENGER_TYPES } from '../../schemas/flight-booking.schema';
 import type { PassengerType } from '../../schemas/flight-booking.schema';
-import { MAX_PASSENGERS } from '../flight-booking.rules';
+import { FLIGHT_BOOKING_GROUPS, MAX_PASSENGERS } from '../flight-booking.rules';
+import type { FlightBookingGroup } from '../flight-booking.rules';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -94,4 +98,54 @@ export class CreateFlightBookingDto {
   passengers!: FlightPassengerDto[];
 }
 
-export class ListMyFlightBookingsQueryDto extends PaginationQueryDto {}
+/** FLT-25: upcoming / past / cancelled tabs on My bookings. */
+export class ListMyFlightBookingsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ enum: FLIGHT_BOOKING_GROUPS, description: 'Leave out for all' })
+  @IsOptional()
+  @IsIn([...FLIGHT_BOOKING_GROUPS])
+  group?: FlightBookingGroup;
+}
+
+/**
+ * FLT-21: price summary before any seats are held. Same flights and cabins
+ * as CreateFlightBookingDto, with passenger counts instead of details.
+ */
+export class QuoteFlightBookingDto {
+  @ApiProperty({ example: '665f1c2e9b1d8a0012345678' })
+  @IsMongoId()
+  outboundFlightId!: string;
+
+  @ApiPropertyOptional({ example: '665f1c2e9b1d8a0012345679' })
+  @IsOptional()
+  @IsMongoId()
+  returnFlightId?: string;
+
+  @ApiProperty({ enum: CABIN_CLASSES, example: 'Economy' })
+  @IsIn([...CABIN_CLASSES])
+  cabinClass!: CabinClass;
+
+  @ApiPropertyOptional({ enum: CABIN_CLASSES })
+  @IsOptional()
+  @IsIn([...CABIN_CLASSES])
+  returnCabinClass?: CabinClass;
+
+  @ApiProperty({ example: 1, minimum: 1 })
+  @IsInt()
+  @Min(1)
+  @Max(MAX_PASSENGERS)
+  adults!: number;
+
+  @ApiPropertyOptional({ example: 0, minimum: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_PASSENGERS)
+  children?: number;
+
+  @ApiPropertyOptional({ example: 0, minimum: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_PASSENGERS)
+  infants?: number;
+}

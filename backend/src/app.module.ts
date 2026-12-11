@@ -20,6 +20,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { UsersModule } from './users/users.module';
 import { ItinerariesModule } from './itineraries/itineraries.module';
 import { BookingPoliciesModule } from './bookings/booking-policies.module';
+import { CurrencyModule } from './currency/currency.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -27,6 +28,7 @@ import { BookingPoliciesModule } from './bookings/booking-policies.module';
       envFilePath: '../.env',
     }),
     BookingPoliciesModule,
+    CurrencyModule,
     PaymentsModule,
     MongooseModule.forRootAsync({
       imports: [ConfigModule],

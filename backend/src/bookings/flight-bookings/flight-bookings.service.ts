@@ -12,6 +12,7 @@ import { assertOwnerOrRole } from '../../auth/ownership';
 import { DomainEvents } from '../../common/events/domain-events';
 import { isDuplicateKeyError } from '../../common/mongo-errors';
 import { Airline } from '../../flights/schemas/airline.schema';
+import { Airport } from '../../flights/schemas/airport.schema';
 import { Flight } from '../../flights/schemas/flight.schema';
 import type { CabinClass } from '../../flights/schemas/flight.schema';
 import { toObjectId } from '../../hotels/hotel-access';
@@ -22,10 +23,16 @@ import type { RefundStatus } from '../schemas/hotel-booking.schema';
 import {
   CreateFlightBookingDto,
   ListMyFlightBookingsQueryDto,
+  QuoteFlightBookingDto,
 } from './dto/flight-booking.dto';
+import type { PassengerType } from '../schemas/flight-booking.schema';
 import {
   assertPassengersValid,
+  computeFlightCancellation,
   effectiveFlightStatus,
+  flightBookingGroup,
+  flightBookingGroupFilter,
+  MAX_PASSENGERS,
   flightHoldExpiry,
   generateFlightBookingReference,
   isFlightHoldExpired,
@@ -36,6 +43,22 @@ import { FlightCancellationService } from './flight-cancellation.service';
 
 type BookingDoc = FlightBooking & { _id: Types.ObjectId };
 type FlightDoc = Flight & { _id: Types.ObjectId };
+
+export interface PlaceView {
+  code: string;
+  name: string;
+  city: string;
+  country: string;
+  timeZone: string;
+}
+
+/** Display details for one booked flight, looked up at read time. */
+export interface SegmentInfo {
+  flightStatus: string | null;
+  origin: PlaceView | null;
+  destination: PlaceView | null;
+  airline: { name: string; code: string } | null;
+}
 
 /**
  * Flight bookings (Member 5): FLT-22 holds with segments and passengers,
@@ -49,6 +72,7 @@ export class FlightBookingsService {
     private readonly bookingModel: Model<FlightBooking>,
     @InjectModel(Flight.name) private readonly flightModel: Model<Flight>,
     @InjectModel(Airline.name) private readonly airlineModel: Model<Airline>,
+    @InjectModel(Airport.name) private readonly airportModel: Model<Airport>,
     private readonly cancellations: FlightCancellationService,
     private readonly events: DomainEvents,
   ) {}
@@ -66,20 +90,7 @@ export class FlightBookingsService {
       : null;
 
     if (inbound) {
-      if (String(inbound._id) === String(outbound._id)) {
-        throw new BadRequestException('The return flight must be a different flight');
-      }
-      if (
-        String(inbound.departureAirportId) !== String(outbound.arrivalAirportId) ||
-        String(inbound.arrivalAirportId) !== String(outbound.departureAirportId)
-      ) {
-        throw new BadRequestException(
-          'The return flight must fly back from the outbound arrival airport to the outbound departure airport',
-        );
-      }
-      if (inbound.departureAt <= outbound.arrivalAt) {
-        throw new BadRequestException('The return flight must depart after the outbound flight arrives');
-      }
+      this.assertReturnFlight(outbound, inbound);
     }
 
     const passengers = dto.passengers.map((p) => ({
@@ -157,6 +168,116 @@ export class FlightBookingsService {
     return this.toResponse(booking.toObject() as BookingDoc);
   }
 
+  /**
+   * FLT-21: what this trip would cost, before holding any seats. Uses the
+   * same flights, cabins, seat checks and fare rules as createHold(), so the
+   * summary the user sees is the amount they will be charged.
+   */
+  async quote(dto: QuoteFlightBookingDto) {
+    const now = new Date();
+    const adults = dto.adults;
+    const children = dto.children ?? 0;
+    const infants = dto.infants ?? 0;
+
+    if (adults + children + infants > MAX_PASSENGERS) {
+      throw new BadRequestException(`A booking needs 1 to ${MAX_PASSENGERS} passengers`);
+    }
+    if (infants > adults) {
+      throw new BadRequestException('Each infant must travel with an adult');
+    }
+
+    const outbound = await this.findBookableFlight(dto.outboundFlightId, now);
+    const inbound = dto.returnFlightId
+      ? await this.findBookableFlight(dto.returnFlightId, now)
+      : null;
+    if (inbound) {
+      this.assertReturnFlight(outbound, inbound);
+    }
+
+    const types: PassengerType[] = [
+      ...Array<PassengerType>(adults).fill('adult'),
+      ...Array<PassengerType>(children).fill('child'),
+      ...Array<PassengerType>(infants).fill('infant'),
+    ];
+    const seatCount = adults + children;
+
+    const legs: { flight: FlightDoc; cabinClass: CabinClass; direction: 'outbound' | 'return' }[] = [
+      { flight: outbound, cabinClass: dto.cabinClass, direction: 'outbound' },
+    ];
+    if (inbound) {
+      legs.push({
+        flight: inbound,
+        cabinClass: dto.returnCabinClass ?? dto.cabinClass,
+        direction: 'return',
+      });
+    }
+
+    const info = await this.describeFlights(legs.map((l) => l.flight._id));
+    const segments = [];
+    for (const { flight, cabinClass, direction } of legs) {
+      const cabin = flight.cabins.find((c) => c.cabinClass === cabinClass);
+      if (!cabin) {
+        throw new BadRequestException(`Flight ${flight.flightNumber} has no ${cabinClass} cabin`);
+      }
+      const seatsLeft = Math.max(0, cabin.capacity - (await this.seatsTaken(flight._id, cabinClass, now)));
+      const airline = await this.airlineModel.findById(flight.airlineId).lean().exec();
+      const route = info.get(String(flight._id));
+
+      segments.push({
+        direction,
+        flightId: String(flight._id),
+        flightNumber: flight.flightNumber,
+        airline: route?.airline ?? null,
+        origin: route?.origin ?? null,
+        destination: route?.destination ?? null,
+        departureAt: flight.departureAt,
+        arrivalAt: flight.arrivalAt,
+        cabinClass,
+        fare: cabin.price,
+        infantFare: toCents(cabin.price * 0.1),
+        lines: [
+          { passengerType: 'adult' as const, count: adults, unitPrice: cabin.price },
+          { passengerType: 'child' as const, count: children, unitPrice: cabin.price },
+          { passengerType: 'infant' as const, count: infants, unitPrice: toCents(cabin.price * 0.1) },
+        ].filter((line) => line.count > 0),
+        subtotal: priceSegment(cabin.price, types),
+        seatsLeft,
+        enoughSeats: seatsLeft >= seatCount,
+        freeBaggageCount: cabin.freeBaggageCount ?? null,
+        maxBagWeightKg: cabin.maxBagWeightKg ?? null,
+        cancellationPolicy: airline?.cancellationPolicy ?? null,
+        baggagePolicy: airline?.baggagePolicy ?? null,
+      });
+    }
+
+    return {
+      segments,
+      passengers: { adults, children, infants },
+      seatCount,
+      totalAmount: toCents(segments.reduce((sum, s) => sum + s.subtotal, 0)),
+      currency: PLATFORM_CURRENCY,
+      holdMinutes: 10,
+    };
+  }
+
+  /** FLT-12 (a): the return leg must fly the same route back, later. */
+  private assertReturnFlight(outbound: FlightDoc, inbound: FlightDoc) {
+    if (String(inbound._id) === String(outbound._id)) {
+      throw new BadRequestException('The return flight must be a different flight');
+    }
+    if (
+      String(inbound.departureAirportId) !== String(outbound.arrivalAirportId) ||
+      String(inbound.arrivalAirportId) !== String(outbound.departureAirportId)
+    ) {
+      throw new BadRequestException(
+        'The return flight must fly back from the outbound arrival airport to the outbound departure airport',
+      );
+    }
+    if (inbound.departureAt <= outbound.arrivalAt) {
+      throw new BadRequestException('The return flight must depart after the outbound flight arrives');
+    }
+  }
+
   private async releaseIfRaced(
     bookingId: Types.ObjectId,
     legs: { flight: FlightDoc; cabinClass: CabinClass }[],
@@ -192,12 +313,19 @@ export class FlightBookingsService {
   async listMine(user: AuthUser, query: ListMyFlightBookingsQueryDto) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
-    const filter = { userId: new Types.ObjectId(user.userId) };
+    const now = new Date();
+    const filter: Record<string, unknown> = {
+      userId: new Types.ObjectId(user.userId),
+      ...(query.group ? flightBookingGroupFilter(query.group, now) : {}),
+    };
+    // Upcoming trips read soonest first; history reads newest first.
+    const sort: Record<string, 1 | -1> =
+      query.group === 'upcoming' ? { departureAt: 1, _id: 1 } : { departureAt: -1, _id: -1 };
 
     const [items, total] = await Promise.all([
       this.bookingModel
         .find(filter)
-        .sort({ departureAt: -1, _id: -1 })
+        .sort(sort)
         .skip((page - 1) * limit)
         .limit(limit)
         .lean<BookingDoc[]>()
@@ -205,8 +333,12 @@ export class FlightBookingsService {
       this.bookingModel.countDocuments(filter).exec(),
     ]);
 
+    const info = await this.describeFlights(
+      items.flatMap((b) => (b.segments ?? []).map((s) => s.flightId)),
+    );
+
     return {
-      items: items.map((b) => this.toResponse(b)),
+      items: items.map((b) => this.toResponse(b, now, info)),
       page,
       limit,
       total,
@@ -216,11 +348,14 @@ export class FlightBookingsService {
 
   /** Booking details: the owner, or an admin (ACC-17). */
   async getOne(user: AuthUser, id: string) {
-    return this.toResponse(await this.findVisible(user, id, ['admin']));
+    const booking = await this.findVisible(user, id, ['admin']);
+    const info = await this.describeFlights((booking.segments ?? []).map((s) => s.flightId));
+    return this.toResponse(booking, new Date(), info);
   }
   /** PAY-02: retrieve the policies applicable to the booking. */
 async getPolicies(user: AuthUser, id: string) {
   const booking = await this.findVisible(user, id);
+  const info = await this.describeFlights((booking.segments ?? []).map((s) => s.flightId));
 
   return {
     bookingId: String(booking._id),
@@ -234,6 +369,10 @@ async getPolicies(user: AuthUser, id: string) {
       airlineId: segment.airlineId
         ? String(segment.airlineId)
         : null,
+      airline: info.get(String(segment.flightId))?.airline ?? null,
+      origin: info.get(String(segment.flightId))?.origin ?? null,
+      destination: info.get(String(segment.flightId))?.destination ?? null,
+      cabinClass: segment.cabinClass ?? null,
       departureAt: segment.departureAt ?? null,
       cancellationPolicy: segment.cancellationPolicy ?? null,
       baggagePolicy: segment.baggagePolicy ?? null,
@@ -418,6 +557,52 @@ async acceptPolicies(user: AuthUser, id: string) {
     );
   }
 
+/**
+ * FLT-26: the refund the user would get by cancelling now, and the
+ * deadline after which cancelling is refused. Never changes anything.
+ */
+async cancellationPreview(user: AuthUser, id: string) {
+  const booking = await this.findVisible(user, id);
+  const status = effectiveFlightStatus(booking);
+  const quote =
+    status === 'confirmed'
+      ? await this.quoteCancellation(booking, new Date())
+      : null;
+
+  return {
+    bookingId: String(booking._id),
+    totalAmount: booking.totalAmount,
+    currency: booking.currency,
+    eligible: quote?.eligible ?? false,
+    reason: quote ? quote.reason : 'Only confirmed bookings can be cancelled',
+    refundAmount: quote?.refundAmount ?? 0,
+    refundPercentage: quote?.refundPercentage ?? 0,
+    deadline: quote?.deadline ?? null,
+    segments: quote?.segments ?? [],
+  };
+}
+
+private async quoteCancellation(booking: BookingDoc, now: Date) {
+  const segments = booking.segments ?? [];
+  const flights = await this.flightModel
+    .find({ _id: { $in: segments.map((s) => s.flightId) } })
+    .select('departureAt status')
+    .lean()
+    .exec();
+
+  return computeFlightCancellation(
+    segments.map((s) => ({
+      flightId: String(s.flightId),
+      flightNumber: s.flightNumber ?? null,
+      subtotal: s.subtotal ?? null,
+      cancellationPolicy: s.cancellationPolicy ?? null,
+    })),
+    new Map(flights.map((f) => [String(f._id), { departureAt: f.departureAt, status: f.status }])),
+    booking.totalAmount,
+    now,
+  );
+}
+
 /** FLT-26: customer cancels a confirmed flight booking. */
 async cancel(user: AuthUser, id: string) {
   const booking = await this.findVisible(user, id);
@@ -429,70 +614,11 @@ async cancel(user: AuthUser, id: string) {
     );
   }
 
-  if (!booking.segments?.length) {
-    throw new ConflictException(
-      'Booking segments are unavailable',
-    );
+  const quote = await this.quoteCancellation(booking, now);
+  if (!quote.eligible) {
+    throw new ConflictException(quote.reason);
   }
-
-  const flights = await this.flightModel
-    .find({
-      _id: {
-        $in: booking.segments.map((s) => s.flightId),
-      },
-    })
-    .lean()
-    .exec();
-
-  let refundAmount = 0;
-
-  for (const segment of booking.segments) {
-    const policy = segment.cancellationPolicy;
-
-    const flight = flights.find(
-      (f) => String(f._id) === String(segment.flightId),
-    );
-
-    if (!policy || !flight || segment.subtotal == null) {
-      throw new ConflictException(
-        'Cancellation policy or flight details unavailable',
-      );
-    }
-
-    if (flight.status !== 'Scheduled') {
-      throw new ConflictException(
-        'Flight is no longer eligible for customer cancellation',
-      );
-    }
-
-    const hoursBeforeDeparture =
-      (flight.departureAt.getTime() - now.getTime()) /
-      (1000 * 60 * 60);
-
-    if (
-      hoursBeforeDeparture <= 0 ||
-      hoursBeforeDeparture < policy.cancellationDeadlineHours
-    ) {
-      throw new ConflictException(
-        'The cancellation deadline has passed',
-      );
-    }
-
-    refundAmount +=
-      segment.subtotal * (policy.refundPercentage / 100);
-  }
-
-  refundAmount = Math.min(
-    booking.totalAmount,
-    Math.round(refundAmount * 100) / 100,
-  );
-
-  const refundPercentage =
-    booking.totalAmount > 0
-      ? Math.round(
-          (refundAmount / booking.totalAmount) * 10000,
-        ) / 100
-      : 0;
+  const { refundAmount, refundPercentage } = quote;
 
   const cancelled = await this.bookingModel
     .findOneAndUpdate(
@@ -637,14 +763,73 @@ async cancel(user: AuthUser, id: string) {
     return booking;
   }
 
-  private toResponse(booking: BookingDoc, now: Date = new Date()) {
+  /**
+   * Airports, airline and live status of each flight, so bookings, tickets
+   * and notifications can show a route (e.g. CAI → DXB) instead of an id.
+   */
+  private async describeFlights(ids: Types.ObjectId[]): Promise<Map<string, SegmentInfo>> {
+    const unique = [...new Set(ids.map(String))].map((id) => new Types.ObjectId(id));
+    if (unique.length === 0) return new Map();
+
+    const flights = await this.flightModel
+      .find({ _id: { $in: unique } })
+      .select('departureAirportId arrivalAirportId airlineId status')
+      .lean()
+      .exec();
+    const airportIds = [
+      ...new Set(flights.flatMap((f) => [String(f.departureAirportId), String(f.arrivalAirportId)])),
+    ].map((id) => new Types.ObjectId(id));
+    const airlineIds = [...new Set(flights.map((f) => String(f.airlineId)))].map(
+      (id) => new Types.ObjectId(id),
+    );
+    const [airports, airlines] = await Promise.all([
+      this.airportModel.find({ _id: { $in: airportIds } }).lean().exec(),
+      this.airlineModel.find({ _id: { $in: airlineIds } }).select('name code').lean().exec(),
+    ]);
+
+    const place = (id: unknown): PlaceView | null => {
+      const a = airports.find((x) => String(x._id) === String(id));
+      return a
+        ? { code: a.code, name: a.name, city: a.city, country: a.country, timeZone: a.timeZone }
+        : null;
+    };
+
+    return new Map(
+      flights.map((f) => {
+        const airline = airlines.find((a) => String(a._id) === String(f.airlineId));
+        return [
+          String(f._id),
+          {
+            flightStatus: f.status ?? null,
+            origin: place(f.departureAirportId),
+            destination: place(f.arrivalAirportId),
+            airline: airline ? { name: airline.name, code: airline.code } : null,
+          },
+        ];
+      }),
+    );
+  }
+
+  private toResponse(
+    booking: BookingDoc,
+    now: Date = new Date(),
+    info: Map<string, SegmentInfo> = new Map(),
+  ) {
     return {
       id: String(booking._id),
       bookingReference: booking.bookingReference ?? null,
       status: effectiveFlightStatus(booking, now),
+      group: flightBookingGroup(booking, now),
       airlineId: String(booking.airlineId),
       departureAt: booking.departureAt,
+      lastArrivalAt: booking.lastArrivalAt ?? null,
       segments: (booking.segments ?? []).map((s) => ({
+        ...(info.get(String(s.flightId)) ?? {
+          flightStatus: null,
+          origin: null,
+          destination: null,
+          airline: null,
+        }),
         flightId: String(s.flightId),
         cabinClass: s.cabinClass ?? null,
         airlineId: s.airlineId ? String(s.airlineId) : null,
@@ -673,6 +858,7 @@ async cancel(user: AuthUser, id: string) {
       refundPercentage: booking.refundPercentage ?? null,
       refundAmount: booking.refundAmount ?? null,
       refundStatus: booking.refundStatus ?? 'none',
+      refundId: booking.refundId ?? null,
       createdAt: booking.createdAt,
     };
   }

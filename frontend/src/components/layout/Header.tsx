@@ -68,7 +68,7 @@ export function Header() {
   const isActive = (href: string) => href === activeHref;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-white/95 backdrop-blur">
+    <header className="sticky top-0 z-30 print:hidden border-b border-border bg-white/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4">
         <Link href={ROUTES.home} className="flex items-center gap-2 text-lg font-bold text-primary">
           <span aria-hidden>✈</span> TripPlanner

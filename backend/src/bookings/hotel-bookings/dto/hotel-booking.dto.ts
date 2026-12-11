@@ -77,6 +77,9 @@ export class CreateHotelBookingDto {
   rooms!: BookingRoomDto[];
 }
 
+/** HTL-16: price summary for the same selection, before any room is held. */
+export class QuoteHotelBookingDto extends CreateHotelBookingDto {}
+
 /** PAY-02: the user ticks the policy checkbox. */
 export class AcceptPoliciesDto {
   @ApiProperty({ example: true, description: 'Must be true' })

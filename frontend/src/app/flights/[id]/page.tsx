@@ -4,7 +4,7 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 
 import { serverApi } from "@/lib/server-api";
-import { ROUTES } from "@/lib/routes";
+import { ROUTES, newFlightBookingPath } from "@/lib/routes";
 
 import {
   formatAirportTime,
@@ -279,7 +279,12 @@ async function FlightDetailsContent({ params }: Props) {
                   Seat availability and final pricing are
                   confirmed during booking.
                 </p>
-              <Link href={`/bookings?flightId=${encodeURIComponent(flight._id)}&cabinClass=${encodeURIComponent(cabin.cabinClass)}`} className="inline-block rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700">Continue to booking</Link>
+                <Link
+                  href={newFlightBookingPath({ outboundFlightId: flight._id, cabinClass: cabin.cabinClass })}
+                  className="mt-3 inline-block rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700"
+                >
+                  Book {cabin.cabinClass}
+                </Link>
               </article>
             ))}
           </div>
