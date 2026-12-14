@@ -32,6 +32,9 @@ export function timeAgo(value: string): string {
   return formatDate(value);
 }
 
+/** PAY-04: the single platform currency for prices, payments and refunds (backend PLATFORM_CURRENCY). */
+export const PLATFORM_CURRENCY = "EGP";
+
 export function formatMoney(amount: number, currency: string): string {
   try {
     return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount);

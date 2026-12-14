@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { DomainEvents } from '../../common/events/domain-events';
+import { PLATFORM_CURRENCY } from '../booking-status';
 import { FlightBooking } from '../schemas/flight-booking.schema';
 
 type BookingDoc = FlightBooking & { _id: Types.ObjectId };
@@ -53,7 +54,7 @@ export class FlightCancellationService {
       pendingHolds,
       passengers: confirmed.reduce((sum, b) => sum + (b.passengers?.length ?? 0), 0),
       refundTotal: roundCents(confirmed.reduce((sum, b) => sum + b.totalAmount, 0)),
-      currency: confirmed[0]?.currency ?? 'USD',
+      currency: confirmed[0]?.currency ?? PLATFORM_CURRENCY,
     };
   }
 
@@ -135,7 +136,7 @@ export class FlightCancellationService {
       pendingHolds: released.modifiedCount,
       passengers: cancelled.reduce((sum, b) => sum + (b.passengers?.length ?? 0), 0),
       refundTotal: roundCents(cancelled.reduce((sum, b) => sum + (b.refundAmount ?? 0), 0)),
-      currency: cancelled[0]?.currency ?? 'USD',
+      currency: cancelled[0]?.currency ?? PLATFORM_CURRENCY,
     };
   }
 }

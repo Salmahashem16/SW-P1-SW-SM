@@ -94,6 +94,9 @@ export class ItinerariesService {
 
   async addDay(id: string, dto: AddDayDto, userId: string) {
     const itinerary = await this.findOne(id, userId);
+    if (itinerary.days.length >= 60) {
+      throw new BadRequestException('An itinerary can have at most 60 days');
+    }
     const dayNumber = itinerary.days.length + 1;
     const date = new Date(itinerary.startDate);
     date.setUTCDate(date.getUTCDate() + dayNumber - 1);
@@ -102,6 +105,7 @@ export class ItinerariesService {
       dayNumber,
       cityId: dto.cityId,
       date,
+      notes: dto.notes ?? '',
       activities: [],
       budgets: [],
     });
@@ -114,7 +118,8 @@ export class ItinerariesService {
     const requestedId = this.toObjectId(dayId, 'day ID');
     const day = itinerary.days.find((d) => d._id.equals(requestedId));
     if (!day) throw new NotFoundException('Day not found');
-    day.cityId = dto.cityId;
+    if (dto.cityId !== undefined) day.cityId = dto.cityId;
+    if (dto.notes !== undefined) day.notes = dto.notes;
     itinerary.markModified('days');
     return itinerary.save();
   }
@@ -159,6 +164,10 @@ export class ItinerariesService {
       name: dto.name,
       ...(dto.description !== undefined ? { description: dto.description } : {}),
       ...(dto.attractionId !== undefined ? { attractionId: dto.attractionId } : {}),
+      ...(dto.time ? { time: dto.time } : {}),
+      ...(dto.cost !== undefined && dto.cost !== null
+        ? { cost: dto.cost, costCurrency: (dto.costCurrency ?? 'EGP').toUpperCase() }
+        : {}),
     });
     itinerary.markModified('days');
     return itinerary.save();
@@ -188,6 +197,13 @@ export class ItinerariesService {
     if (dto.name !== undefined) activity.name = dto.name;
     if (dto.description !== undefined) activity.description = dto.description;
     if (dto.attractionId !== undefined) activity.attractionId = dto.attractionId;
+    if (dto.time !== undefined) activity.time = dto.time || undefined;
+    if (dto.cost !== undefined) {
+      activity.cost = dto.cost ?? undefined;
+      activity.costCurrency = dto.cost === null ? undefined : (dto.costCurrency ?? activity.costCurrency ?? 'EGP').toUpperCase();
+    } else if (dto.costCurrency !== undefined) {
+      activity.costCurrency = dto.costCurrency.toUpperCase();
+    }
     itinerary.markModified('days');
     return itinerary.save();
   }
@@ -267,6 +283,8 @@ export class ItinerariesService {
     if (dto.amount !== undefined) cost.amount = dto.amount;
     if (dto.currency !== undefined) cost.currency = dto.currency;
     if (dto.description !== undefined) cost.description = dto.description;
+    if (dto.mode !== undefined) cost.mode = dto.mode;
+    if (dto.dayNumber !== undefined) cost.dayNumber = dto.dayNumber;
     itinerary.markModified('transportCosts');
     return itinerary.save();
   }
@@ -291,6 +309,12 @@ export class ItinerariesService {
     };
     for (const day of itinerary.days) {
       for (const entry of day.budgets ?? []) add(entry.currency, entry.category, entry.amount);
+      // ITN-14: activity costs count under Activities.
+      for (const activity of day.activities ?? []) {
+        if (typeof activity.cost === 'number' && activity.cost > 0) {
+          add(activity.costCurrency ?? 'EGP', 'activities', activity.cost);
+        }
+      }
     }
     for (const entry of itinerary.transportCosts ?? []) add(entry.currency, 'intercityTransportation', entry.amount);
     return {
@@ -372,7 +396,10 @@ export class ItinerariesService {
       convertedCategories: roundedCategories,
       conversionApplied: true,
       rateDate: rateData.date ?? (rateData.timestamp ? new Date(rateData.timestamp * 1000).toISOString() : null),
-      note: 'Converted using FXRatesAPI latest rates; results are estimates.',
+      ratesStale: rateData.stale === true,
+      note: rateData.stale
+        ? 'The exchange-rate service is unavailable, so the last cached rates were used; results are estimates.'
+        : 'Converted using FXRatesAPI daily rates cached in the database; results are estimates.',
     };
   }
 

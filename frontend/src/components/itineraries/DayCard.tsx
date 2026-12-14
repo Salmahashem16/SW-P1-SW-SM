@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { SelectField } from "@/components/ui/FormField";
+import { SelectField, TextAreaField } from "@/components/ui/FormField";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import type { City, ItineraryDay } from "@/lib/itinerary-types";
@@ -48,6 +48,23 @@ export function DayCard({
       .mutate(() => api(`/itineraries/${ctx.itineraryId}/days/${day._id}`, { method: "PATCH", body: { cityId } }), "City updated")
       .catch(() => undefined);
 
+  const [notes, setNotes] = useState(day.notes ?? "");
+  const [savingNotes, setSavingNotes] = useState(false);
+  const notesChanged = notes !== (day.notes ?? "");
+  const saveNotes = async () => {
+    setSavingNotes(true);
+    try {
+      await ctx.mutate(
+        () => api(`/itineraries/${ctx.itineraryId}/days/${day._id}`, { method: "PATCH", body: { notes } }),
+        "Notes saved",
+      );
+    } catch {
+      // mutate() already showed the error
+    } finally {
+      setSavingNotes(false);
+    }
+  };
+
   const hasCity = tripCities.some((c) => c.id === day.cityId);
 
   return (
@@ -84,6 +101,26 @@ export function DayCard({
             Delete day
           </Button>
         </div>
+      </div>
+      <div className="mt-3">
+        <TextAreaField
+          label="Notes"
+          value={notes}
+          maxLength={2000}
+          rows={2}
+          placeholder="Anything to remember for this day"
+          onChange={(e) => setNotes(e.target.value)}
+        />
+        {notesChanged && (
+          <div className="mt-2 flex gap-2">
+            <Button size="sm" onClick={saveNotes} loading={savingNotes}>
+              Save notes
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setNotes(day.notes ?? "")} disabled={savingNotes}>
+              Cancel
+            </Button>
+          </div>
+        )}
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <ActivityList day={day} ctx={ctx} />

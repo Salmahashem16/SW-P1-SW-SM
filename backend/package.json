@@ -19,7 +19,10 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "seed:admin": "nest build && node dist/seed/seed-admin.js"
+    "seed:admin": "nest build && node dist/seed/seed-admin.js",
+    "seed:eval": "nest build && node dist/seed/eval/eval-seed.js seed",
+    "seed:eval:reset": "nest build && node dist/seed/eval/eval-seed.js reset",
+    "seed:eval:reapply": "nest build && node dist/seed/eval/eval-seed.js reapply"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",

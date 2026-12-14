@@ -49,7 +49,7 @@ export class User {
   @Prop({ type: Date, default: null })
   termsAcceptedAt: Date | null;
 
-  @Prop({ default: 'USD' })
+  @Prop({ default: 'EGP' })
   preferredCurrency: string;
 
   @Prop()
