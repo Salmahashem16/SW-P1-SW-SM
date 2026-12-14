@@ -15,7 +15,7 @@ import { useToast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/format";
 import { publicItineraryPath } from "@/lib/itinerary-routes";
-import { groupDaysByCity, MAX_DAYS, sumByCurrency, type Itinerary } from "@/lib/itinerary-types";
+import { dayTotals, groupDaysByCity, MAX_DAYS, sumTotals, type Itinerary } from "@/lib/itinerary-types";
 import { cityName, countryName, useReferenceData } from "@/lib/reference";
 import { ROUTES } from "@/lib/routes";
 import { BudgetSummaryPanel } from "./BudgetSummaryPanel";
@@ -196,7 +196,7 @@ export function ItineraryEditor({ initial }: { initial: Itinerary }) {
           <EmptyState icon="📅" title="No days yet" message="Add your first day and pick the city you'll be in." />
         ) : (
           groups.map((group) => {
-            const subtotal = sumByCurrency(group.days.flatMap((d) => d.budgets));
+            const subtotal = sumTotals(group.days.map((d) => dayTotals(itinerary, d)));
             const start = itinerary.days.indexOf(group.days[0]);
             return (
               <div key={group.days[0]._id} className="space-y-3 rounded-2xl border border-primary/20 bg-primary/5 p-3 sm:p-4">
@@ -232,7 +232,7 @@ export function ItineraryEditor({ initial }: { initial: Itinerary }) {
         )}
       </section>
 
-      <TransportCosts costs={itinerary.transportCosts ?? []} ctx={ctx} tripCities={tripCities} />
+      <TransportCosts costs={itinerary.transportCosts ?? []} ctx={ctx} tripCities={tripCities} dayCount={itinerary.days.length} />
       <BudgetSummaryPanel itinerary={itinerary} />
       <FlightsForTrip itinerary={itinerary} cities={cities} />
 

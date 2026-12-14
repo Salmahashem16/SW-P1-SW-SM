@@ -15,7 +15,7 @@ import { Card, PageHeader } from "@/components/ui/PageHeader";
 import { api, ApiError } from "@/lib/api";
 import type { FlightBooking, FlightQuote, PassengerType } from "@/lib/booking-types";
 import { PASSENGER_TYPE_LABELS } from "@/lib/booking-types";
-import { CABIN_CLASSES, formatAirportTime, formatFlightDuration } from "@/lib/flight-types";
+import { CABIN_CLASSES, describeTier, formatAirportTime, formatFlightDuration, policyTiers } from "@/lib/flight-types";
 import type { CabinClass, FlightDetails } from "@/lib/flight-types";
 import {
   blankPassenger,
@@ -305,9 +305,9 @@ function FlightForm({ outboundId, returnId }: { outboundId: string; returnId: st
                   </ul>
                   {!s.enoughSeats && <p className="mt-1 text-danger">Only {s.seatsLeft} seat{s.seatsLeft === 1 ? "" : "s"} left in this cabin.</p>}
                   {s.enoughSeats && s.seatsLeft <= 5 && <p className="mt-1 text-warning-dark">Only {s.seatsLeft} seats left.</p>}
-                  {s.cancellationPolicy && (
+                  {policyTiers(s.cancellationPolicy).length > 0 && (
                     <p className="mt-1 text-xs text-muted">
-                      Cancel up to {s.cancellationPolicy.cancellationDeadlineHours}h before departure for a {s.cancellationPolicy.refundPercentage}% refund.
+                      Cancellation: {policyTiers(s.cancellationPolicy).map(describeTier).join(" · ")}; otherwise no refund.
                     </p>
                   )}
                 </div>

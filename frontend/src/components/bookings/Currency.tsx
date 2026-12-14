@@ -6,10 +6,10 @@ import type { ReactNode } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { api } from "@/lib/api";
 import type { CurrencyRates } from "@/lib/booking-types";
-import { formatDate, formatMoney } from "@/lib/format";
+import { PLATFORM_CURRENCY, formatDate, formatMoney } from "@/lib/format";
 
 /**
- * Prices, payments and refunds are always in the platform currency (USD,
+ * Prices, payments and refunds are always in the platform currency (EGP,
  * PAY-04). When the user's preferred currency (profile) is different and a
  * published rate is available, <Money> also shows an approximate amount in
  * that currency. The approximation is never used for charging.
@@ -23,7 +23,7 @@ interface CurrencyApi {
 
 const CurrencyContext = createContext<CurrencyApi>({
   rates: null,
-  display: "USD",
+  display: PLATFORM_CURRENCY,
   convert: () => null,
 });
 
@@ -39,10 +39,10 @@ function loadRates(): Promise<CurrencyRates | null> {
 export function CurrencyProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [rates, setRates] = useState<CurrencyRates | null>(null);
-  const display = (user?.preferredCurrency ?? "USD").toUpperCase();
+  const display = (user?.preferredCurrency ?? PLATFORM_CURRENCY).toUpperCase();
 
   useEffect(() => {
-    if (display === "USD") return;
+    if (display === PLATFORM_CURRENCY) return;
     let alive = true;
     void loadRates().then((r) => {
       if (alive) setRates(r);
@@ -104,19 +104,19 @@ export function Money({
 /** One line under a price summary saying what is charged and where rates come from. */
 export function CurrencyNote() {
   const { display, rates } = useCurrency();
-  if (display === "USD") {
-    return <p className="text-xs text-muted">All prices are in US dollars (USD).</p>;
+  if (display === PLATFORM_CURRENCY) {
+    return <p className="text-xs text-muted">All prices are in Egyptian pounds (EGP).</p>;
   }
   if (!rates?.available || rates.rates[display] === undefined) {
     return (
       <p className="text-xs text-muted">
-        All prices are charged in USD. A rate for {display} isn&apos;t available right now, so prices show in USD only.
+        All prices are charged in EGP. A rate for {display} isn&apos;t available right now, so prices show in EGP only.
       </p>
     );
   }
   return (
     <p className="text-xs text-muted">
-      You&apos;ll be charged in USD. {display} amounts are estimates
+      You&apos;ll be charged in EGP. {display} amounts are estimates
       {rates.source ? ` using rates from ${rates.source}` : ""}
       {rates.updatedAt ? ` (updated ${formatDate(rates.updatedAt)})` : ""}; your bank&apos;s rate may differ.
       Change your display currency in your profile.

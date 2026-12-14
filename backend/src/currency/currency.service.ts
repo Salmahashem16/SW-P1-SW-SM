@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { PLATFORM_CURRENCY } from '../bookings/booking-status';
 
 /** Default source: ExchangeRate-API's free open endpoint (no key needed). */
-const DEFAULT_RATES_URL = 'https://open.er-api.com/v6/latest/USD';
+const DEFAULT_RATES_URL = 'https://open.er-api.com/v6/latest/EGP';
 const CACHE_MS = 12 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 5000;
 

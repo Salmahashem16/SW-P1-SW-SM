@@ -1,6 +1,7 @@
 import { Money } from "@/components/bookings/Currency";
 import type { BookingPolicies, FlightPolicies, HotelPolicies } from "@/lib/booking-types";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { describeTier, policyTiers } from "@/lib/flight-types";
 
 /**
  * PAY-02: the policies the user accepts before paying, written out in plain
@@ -15,7 +16,7 @@ function FlightPolicyText({ policies }: { policies: FlightPolicies }) {
     <div className="space-y-4 text-sm">
       {policies.segments.map((s) => {
         const route = s.origin && s.destination ? `${s.origin.code} → ${s.destination.code}` : null;
-        const cp = s.cancellationPolicy;
+        const tiers = policyTiers(s.cancellationPolicy);
         const bp = s.baggagePolicy;
         return (
           <section key={s.flightId} className="rounded-lg border border-border p-4">
@@ -28,13 +29,16 @@ function FlightPolicyText({ policies }: { policies: FlightPolicies }) {
             <ul className="mt-2 list-disc space-y-1 pl-5">
               <li>
                 <strong>Cancellation:</strong>{" "}
-                {cp ? (
+                {tiers.length > 0 ? (
                   <>
-                    you can cancel up to {cp.cancellationDeadlineHours} hour{cp.cancellationDeadlineHours === 1 ? "" : "s"} before departure
-                    {cp.refundPercentage > 0
-                      ? ` and get ${cp.refundPercentage}% of this flight's fare back.`
-                      : ", but this fare is non-refundable."}{" "}
-                    After that, the booking can&apos;t be cancelled online.
+                    you can cancel any time before departure. The refund depends on how many days are left:
+                    <ul className="mt-1 list-[circle] pl-5">
+                      {tiers.map((t) => (
+                        <li key={t.daysBeforeDeparture}>{describeTier(t)}</li>
+                      ))}
+                      <li>Later than that: no refund</li>
+                    </ul>
+                    A round trip is cancelled as a whole using the outbound flight&apos;s tier.
                   </>
                 ) : (
                   "the airline has not published a cancellation policy."

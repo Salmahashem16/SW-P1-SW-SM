@@ -11,7 +11,7 @@ export class CurrencyController {
   @Get('rates')
   @ApiOperation({
     summary:
-      'Exchange rates from the platform currency, for showing approximate prices in the preferred currency. Charges stay in USD.',
+      'Exchange rates from the platform currency, for showing approximate prices in the preferred currency. Charges stay in EGP.',
   })
   rates() {
     return this.currency.getRates();

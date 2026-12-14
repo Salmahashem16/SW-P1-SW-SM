@@ -180,7 +180,7 @@ export interface MyHotelBooking {
  * Room prices are stored in the platform currency (backend PLATFORM_CURRENCY).
  * Showing them in the user's preferred currency is Member 5's task.
  */
-export const HOTEL_CURRENCY = "USD";
+export { PLATFORM_CURRENCY as HOTEL_CURRENCY } from "@/lib/format";
 
 export const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 

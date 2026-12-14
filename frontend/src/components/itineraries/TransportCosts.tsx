@@ -9,15 +9,15 @@ import { SelectField, TextField } from "@/components/ui/FormField";
 import { Card } from "@/components/ui/PageHeader";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
-import type { City, TransportCost } from "@/lib/itinerary-types";
+import { TRANSPORT_MODES, TRANSPORT_MODE_LABELS, type City, type TransportCost, type TransportMode } from "@/lib/itinerary-types";
 import { cityName } from "@/lib/reference";
 import { amountError, MoneyFields } from "./MoneyFields";
 import type { EditorContext } from "./types";
 
-type Body = { fromCityId: string; toCityId: string; amount: number; currency: string; description?: string };
+type Body = { fromCityId: string; toCityId: string; amount: number; currency: string; description?: string; mode: TransportMode; dayNumber?: number };
 
 /** ITN-16: costs of getting between cities (counted as intercity transport in the budget). */
-export function TransportCosts({ costs, ctx, tripCities }: { costs: TransportCost[]; ctx: EditorContext; tripCities: City[] }) {
+export function TransportCosts({ costs, ctx, tripCities, dayCount }: { costs: TransportCost[]; ctx: EditorContext; tripCities: City[]; dayCount: number }) {
   const [adding, setAdding] = useState(false);
   return (
     <Card>
@@ -25,13 +25,14 @@ export function TransportCosts({ costs, ctx, tripCities }: { costs: TransportCos
       <p className="text-sm text-muted">Trains, flights, buses or car rides from one city to the next.</p>
       <ul className="mt-3 space-y-2">
         {costs.map((c) => (
-          <CostItem key={c._id} cost={c} ctx={ctx} tripCities={tripCities} />
+          <CostItem key={c._id} cost={c} ctx={ctx} tripCities={tripCities} dayCount={dayCount} />
         ))}
       </ul>
       {costs.length === 0 && !adding && <p className="mt-2 text-sm text-muted">No transport costs yet.</p>}
       <div className="mt-3">
         {adding ? (
           <CostForm
+            dayCount={dayCount}
             tripCities={tripCities}
             onCancel={() => setAdding(false)}
             onSubmit={async (body) => {
@@ -49,7 +50,7 @@ export function TransportCosts({ costs, ctx, tripCities }: { costs: TransportCos
   );
 }
 
-function CostItem({ cost, ctx, tripCities }: { cost: TransportCost; ctx: EditorContext; tripCities: City[] }) {
+function CostItem({ cost, ctx, tripCities, dayCount }: { cost: TransportCost; ctx: EditorContext; tripCities: City[]; dayCount: number }) {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const route = `${cityName(ctx.cities, cost.fromCityId)} → ${cityName(ctx.cities, cost.toCityId)}`;
@@ -57,6 +58,7 @@ function CostItem({ cost, ctx, tripCities }: { cost: TransportCost; ctx: EditorC
     return (
       <li>
         <CostForm
+          dayCount={dayCount}
           cost={cost}
           tripCities={tripCities}
           onCancel={() => setEditing(false)}
@@ -72,6 +74,8 @@ function CostItem({ cost, ctx, tripCities }: { cost: TransportCost; ctx: EditorC
     <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm">
       <span>
         <span className="font-medium">{route}</span>
+        {cost.mode && <span className="text-muted"> · {TRANSPORT_MODE_LABELS[cost.mode] ?? cost.mode}</span>}
+        {cost.dayNumber && <span className="text-muted"> · Day {cost.dayNumber}</span>}
         {cost.description && <span className="text-muted"> · {cost.description}</span>}
       </span>
       <span className="flex items-center gap-1">
@@ -99,19 +103,23 @@ function CostItem({ cost, ctx, tripCities }: { cost: TransportCost; ctx: EditorC
 function CostForm({
   cost,
   tripCities,
+  dayCount,
   onSubmit,
   onCancel,
 }: {
   cost?: TransportCost;
   tripCities: City[];
+  dayCount: number;
   onSubmit: (body: Body) => Promise<void>;
   onCancel: () => void;
 }) {
   const [from, setFrom] = useState(cost?.fromCityId ?? tripCities[0]?.id ?? "");
   const [to, setTo] = useState(cost?.toCityId ?? tripCities[1]?.id ?? tripCities[0]?.id ?? "");
   const [amount, setAmount] = useState(cost ? String(cost.amount) : "");
-  const [currency, setCurrency] = useState(cost?.currency ?? "USD");
+  const [currency, setCurrency] = useState(cost?.currency ?? "EGP");
   const [description, setDescription] = useState(cost?.description ?? "");
+  const [mode, setMode] = useState<TransportMode>(cost?.mode ?? "train");
+  const [dayNumber, setDayNumber] = useState(cost?.dayNumber ? String(cost.dayNumber) : "");
   const [errors, setErrors] = useState<{ amount?: string; to?: string }>({});
   const [general, setGeneral] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -124,7 +132,15 @@ function CostForm({
     setSaving(true);
     setGeneral([]);
     try {
-      await onSubmit({ fromCityId: from, toCityId: to, amount: Number(amount), currency, ...(description.trim() ? { description: description.trim() } : {}) });
+      await onSubmit({
+        fromCityId: from,
+        toCityId: to,
+        amount: Number(amount),
+        currency,
+        mode,
+        ...(dayNumber ? { dayNumber: Number(dayNumber) } : {}),
+        ...(description.trim() ? { description: description.trim() } : {}),
+      });
     } catch (err) {
       setGeneral(err instanceof ApiError ? err.messages : ["Something went wrong. Please try again."]);
       setSaving(false);
@@ -148,7 +164,24 @@ function CostForm({
         </SelectField>
         <MoneyFields amount={amount} currency={currency} onAmount={setAmount} onCurrency={setCurrency} error={errors.amount} />
       </div>
-      <TextField label="Mode or note (optional)" placeholder="e.g. Train, first class" value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SelectField label="Mode" value={mode} onChange={(e) => setMode(e.target.value as TransportMode)}>
+          {TRANSPORT_MODES.map((m) => (
+            <option key={m} value={m}>
+              {TRANSPORT_MODE_LABELS[m]}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField label="Day" value={dayNumber} onChange={(e) => setDayNumber(e.target.value)}>
+          <option value="">Not set</option>
+          {Array.from({ length: dayCount }, (_, i) => (
+            <option key={i + 1} value={String(i + 1)}>
+              Day {i + 1}
+            </option>
+          ))}
+        </SelectField>
+      </div>
+      <TextField label="Note (optional)" placeholder="e.g. first class" value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} />
       <ErrorList messages={general} />
       <div className="flex gap-2">
         <Button type="submit" size="sm" loading={saving}>

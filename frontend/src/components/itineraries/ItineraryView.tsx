@@ -1,5 +1,5 @@
 import { formatDate, formatMoney } from "@/lib/format";
-import { CATEGORY_LABELS, groupDaysByCity, sumByCurrency, type City, type Itinerary } from "@/lib/itinerary-types";
+import { CATEGORY_LABELS, activityCosts, dayTotals, groupDaysByCity, sumByCurrency, sumTotals, type City, type Itinerary } from "@/lib/itinerary-types";
 
 const cityName = (cities: City[], id: string) => cities.find((c) => c.id === id)?.name ?? id;
 const money = (totals: Record<string, number>) =>
@@ -13,7 +13,7 @@ const money = (totals: Record<string, number>) =>
 export function ItineraryView({ itinerary, cities }: { itinerary: Itinerary; cities: City[] }) {
   const groups = groupDaysByCity(itinerary.days);
   const transport = itinerary.transportCosts ?? [];
-  const total = sumByCurrency([...itinerary.days.flatMap((d) => d.budgets), ...transport]);
+  const total = sumByCurrency([...itinerary.days.flatMap((d) => [...d.budgets, ...activityCosts(d)]), ...transport]);
 
   return (
     <div className="space-y-4">
@@ -23,7 +23,7 @@ export function ItineraryView({ itinerary, cities }: { itinerary: Itinerary; cit
           <div>
             <h2 className="text-lg font-semibold">{cityName(cities, group.cityId)}</h2>
             <p className="text-sm text-muted">
-              {group.days.length} day{group.days.length === 1 ? "" : "s"} · budget {money(sumByCurrency(group.days.flatMap((d) => d.budgets)))}
+              {group.days.length} day{group.days.length === 1 ? "" : "s"} · budget {money(sumTotals(group.days.map((d) => dayTotals(itinerary, d))))}
             </p>
           </div>
           {group.days.map((day) => (

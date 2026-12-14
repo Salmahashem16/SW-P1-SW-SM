@@ -8,7 +8,7 @@ import { Spinner } from "@/components/ui/Loading";
 import { Card } from "@/components/ui/PageHeader";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/format";
-import { CATEGORY_LABELS, sumByCurrency, type BudgetSummary, type Itinerary } from "@/lib/itinerary-types";
+import { CATEGORY_LABELS, dayTotals, type BudgetSummary, type Itinerary } from "@/lib/itinerary-types";
 import { COMMON_CURRENCIES } from "@/lib/validation";
 
 const money = (totals: Record<string, number>) =>
@@ -100,6 +100,11 @@ export function BudgetSummaryPanel({ itinerary }: { itinerary: Itinerary }) {
             {summary.conversionApplied && summary.rateDate && (
               <p className="text-xs text-muted">Converted with exchange rates from {formatDate(summary.rateDate)}. Amounts are estimates.</p>
             )}
+            {summary.ratesStale && (
+              <p className="text-xs text-warning-dark">
+                The exchange-rate service is unavailable right now, so the last saved rates were used.
+              </p>
+            )}
             {!summary.conversionApplied && Object.keys(summary.totalsByCurrency).length > 1 && (
               <p className="text-xs text-muted">Pick a currency above to add the amounts together.</p>
             )}
@@ -138,12 +143,12 @@ export function BudgetSummaryPanel({ itinerary }: { itinerary: Itinerary }) {
                     <span>
                       Day {d.dayNumber} · {formatDate(d.date)}
                     </span>
-                    <span className="font-medium">{money(sumByCurrency(d.budgets))}</span>
+                    <span className="font-medium">{money(dayTotals(itinerary, d))}</span>
                   </li>
                 ))}
               </ul>
-              {itinerary.transportCosts.length > 0 && (
-                <p className="mt-1 text-xs text-muted">Intercity transport is counted in the total, not in a single day.</p>
+              {itinerary.transportCosts.some((t) => !t.dayNumber) && (
+                <p className="mt-1 text-xs text-muted">Intercity transport without a day is counted in the total, not in a single day.</p>
               )}
             </div>
           )}

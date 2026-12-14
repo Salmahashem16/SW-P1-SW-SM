@@ -11,6 +11,10 @@ export interface Activity {
   name: string;
   description?: string;
   attractionId?: string;
+  /** ITN-10: optional time (HH:MM) and cost. */
+  time?: string;
+  cost?: number;
+  costCurrency?: string;
   images?: ActivityImage[];
 }
 
@@ -38,6 +42,8 @@ export interface ItineraryDay {
   dayNumber: number;
   cityId: string;
   date: string;
+  /** ITN-05 */
+  notes?: string;
   activities: Activity[];
   budgets: BudgetEntry[];
 }
@@ -49,7 +55,21 @@ export interface TransportCost {
   amount: number;
   currency: string;
   description?: string;
+  /** ITN-16 */
+  mode?: TransportMode;
+  dayNumber?: number;
 }
+
+export const TRANSPORT_MODES = ["flight", "train", "bus", "car", "ferry", "other"] as const;
+export type TransportMode = (typeof TRANSPORT_MODES)[number];
+export const TRANSPORT_MODE_LABELS: Record<TransportMode, string> = {
+  flight: "Flight",
+  train: "Train",
+  bus: "Bus",
+  car: "Car",
+  ferry: "Ferry",
+  other: "Other",
+};
 
 export interface Itinerary {
   _id: string;
@@ -74,6 +94,8 @@ export interface BudgetSummary {
   convertedTotal?: number;
   convertedCategories?: Record<string, number>;
   rateDate?: string | null;
+  /** ITN-18: true when the API failed and the last cached rates were used. */
+  ratesStale?: boolean;
   note?: string;
 }
 
@@ -117,6 +139,27 @@ export function sumByCurrency(entries: { amount: number; currency: string }[]): 
   const totals: Record<string, number> = {};
   for (const e of entries) totals[e.currency] = Math.round(((totals[e.currency] ?? 0) + e.amount) * 100) / 100;
   return totals;
+}
+
+/** ITN-10 / ITN-14: activity costs as budget-like entries (counted under Activities). */
+export function activityCosts(day: ItineraryDay): { amount: number; currency: string }[] {
+  return (day.activities ?? [])
+    .filter((a) => typeof a.cost === "number" && a.cost > 0)
+    .map((a) => ({ amount: a.cost!, currency: a.costCurrency ?? "EGP" }));
+}
+
+/** ITN-14: a day's total: budget entries, activity costs and transport entries set on that day. */
+export function dayTotals(itinerary: Itinerary, day: ItineraryDay): Record<string, number> {
+  return sumByCurrency([
+    ...(day.budgets ?? []),
+    ...activityCosts(day),
+    ...(itinerary.transportCosts ?? []).filter((t) => t.dayNumber === day.dayNumber),
+  ]);
+}
+
+/** Adds several { currency: amount } maps together. */
+export function sumTotals(maps: Record<string, number>[]): Record<string, number> {
+  return sumByCurrency(maps.flatMap((m) => Object.entries(m).map(([currency, amount]) => ({ currency, amount }))));
 }
 
 export interface CityGroup {

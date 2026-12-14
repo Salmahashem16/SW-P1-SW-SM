@@ -23,7 +23,7 @@ export function ProfileForm({ user }: { user: PublicUser }) {
   const initial = {
     name: user.name,
     phone: user.phone ?? "",
-    preferredCurrency: user.preferredCurrency ?? "USD",
+    preferredCurrency: user.preferredCurrency ?? "EGP",
   };
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});

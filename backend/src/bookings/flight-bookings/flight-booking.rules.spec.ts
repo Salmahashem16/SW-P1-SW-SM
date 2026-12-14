@@ -115,47 +115,58 @@ describe('flight booking groups (FLT-25)', () => {
   });
 });
 
-describe('computeFlightCancellation (FLT-26)', () => {
+describe('computeFlightCancellation (FLT-09, FLT-26)', () => {
   const now = new Date('2027-01-10T00:00:00.000Z');
-  const segment = (flightId: string, subtotal: number, hours: number, pct: number) => ({
+  const tiers = {
+    tiers: [
+      { daysBeforeDeparture: 7, refundPercentage: 100 },
+      { daysBeforeDeparture: 3, refundPercentage: 50 },
+      { daysBeforeDeparture: 1, refundPercentage: 20 },
+    ],
+  };
+  const segment = (flightId: string, subtotal: number) => ({
     flightId,
     flightNumber: flightId.toUpperCase(),
     subtotal,
-    cancellationPolicy: { cancellationDeadlineHours: hours, refundPercentage: pct },
+    cancellationPolicy: tiers,
+  });
+  const at = (days: number, status = 'Scheduled') => ({
+    departureAt: new Date(now.getTime() + days * 24 * 60 * 60 * 1000),
+    status,
   });
 
-  it('refunds each segment by its policy and reports the earliest deadline', () => {
-    const flights = new Map([
-      ['a', { departureAt: new Date('2027-01-15T10:00:00.000Z'), status: 'Scheduled' }],
-      ['b', { departureAt: new Date('2027-01-20T10:00:00.000Z'), status: 'Scheduled' }],
-    ]);
+  it('uses the tier with the highest threshold not above the days left', () => {
+    const quote = computeFlightCancellation([segment('a', 1000)], new Map([['a', at(5)]]), 1000, now);
+    expect(quote.eligible).toBe(true);
+    expect(quote.appliedTier).toEqual({ daysBeforeDeparture: 3, refundPercentage: 50 });
+    expect(quote.refundAmount).toBe(500);
+  });
+
+  it('refunds 100% from 7 days and 0% when no tier applies', () => {
+    expect(computeFlightCancellation([segment('a', 1000)], new Map([['a', at(8)]]), 1000, now).refundAmount).toBe(1000);
+    const late = computeFlightCancellation([segment('a', 1000)], new Map([['a', at(0.5)]]), 1000, now);
+    expect(late.eligible).toBe(true);
+    expect(late.refundAmount).toBe(0);
+  });
+
+  it('cancels a round trip as a whole with the outbound tier', () => {
     const quote = computeFlightCancellation(
-      [segment('a', 200, 24, 50), segment('b', 100, 48, 100)],
-      flights,
-      300,
+      [segment('ret', 1000), segment('out', 1000)],
+      new Map([['out', at(5)], ['ret', at(9)]]),
+      2000,
       now,
     );
-    expect(quote.eligible).toBe(true);
-    expect(quote.refundAmount).toBe(200);
-    expect(quote.refundPercentage).toBeCloseTo(66.67, 2);
-    expect(quote.deadline?.toISOString()).toBe('2027-01-14T10:00:00.000Z');
-    expect(quote.segments.map((s) => s.refundAmount)).toEqual([100, 100]);
+    expect(quote.refundPercentage).toBe(50);
+    expect(quote.refundAmount).toBe(1000);
   });
 
-  it('is not eligible after the deadline', () => {
-    const flights = new Map([
-      ['a', { departureAt: new Date('2027-01-10T12:00:00.000Z'), status: 'Scheduled' }],
-    ]);
-    const quote = computeFlightCancellation([segment('a', 200, 24, 50)], flights, 200, now);
-    expect(quote.eligible).toBe(false);
-    expect(quote.reason).toBe('The cancellation deadline has passed');
+  it('reads the old single-rule policy as one tier', () => {
+    const old = { flightId: 'a', flightNumber: 'A', subtotal: 200, cancellationPolicy: { cancellationDeadlineHours: 48, refundPercentage: 80 } };
+    expect(computeFlightCancellation([old], new Map([['a', at(3)]]), 200, now).refundAmount).toBe(160);
   });
 
-  it('is not eligible when the flight is no longer scheduled', () => {
-    const flights = new Map([
-      ['a', { departureAt: new Date('2027-02-10T12:00:00.000Z'), status: 'Cancelled' }],
-    ]);
-    const quote = computeFlightCancellation([segment('a', 200, 24, 50)], flights, 200, now);
-    expect(quote.eligible).toBe(false);
+  it('is not eligible after departure or when the flight is not scheduled', () => {
+    expect(computeFlightCancellation([segment('a', 200)], new Map([['a', at(-1)]]), 200, now).eligible).toBe(false);
+    expect(computeFlightCancellation([segment('a', 200)], new Map([['a', at(10, 'Cancelled')]]), 200, now).eligible).toBe(false);
   });
 });

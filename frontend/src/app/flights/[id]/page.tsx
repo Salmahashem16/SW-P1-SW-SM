@@ -7,8 +7,10 @@ import { serverApi } from "@/lib/server-api";
 import { ROUTES, newFlightBookingPath } from "@/lib/routes";
 
 import {
+  describeTier,
   formatAirportTime,
   formatFlightDuration,
+  policyTiers,
   type AirlineDetails,
   type FlightDetails,
 } from "@/lib/flight-types";
@@ -342,28 +344,15 @@ async function FlightDetailsContent({ params }: Props) {
                 Cancellation policy
               </h3>
 
-              {airlineDetails?.cancellationPolicy ? (
+              {policyTiers(airlineDetails?.cancellationPolicy).length > 0 ? (
                 <>
-                  <p>
-                    Cancellation deadline:{" "}
-                    <strong>
-                      {
-                        airlineDetails.cancellationPolicy
-                          .cancellationDeadlineHours
-                      }{" "}
-                      hours before departure
-                    </strong>
-                  </p>
-
-                  <p>
-                    Refund percentage:{" "}
-                    <strong>
-                      {
-                        airlineDetails.cancellationPolicy
-                          .refundPercentage
-                      }
-                      %
-                    </strong>
+                  <ul className="list-disc space-y-1 pl-5">
+                    {policyTiers(airlineDetails?.cancellationPolicy).map((t) => (
+                      <li key={t.daysBeforeDeparture}>{describeTier(t)}</li>
+                    ))}
+                  </ul>
+                  <p className="text-sm opacity-70">
+                    Closer to departure than the lowest tier, the refund is 0%.
                   </p>
                 </>
               ) : (

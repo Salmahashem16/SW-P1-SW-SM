@@ -17,7 +17,7 @@ export const BOOKING_TYPES = ['flight', 'hotel'] as const;
 export type BookingType = (typeof BOOKING_TYPES)[number];
 
 /** PAY-04: one platform currency for all prices, payments and refunds. */
-export const PLATFORM_CURRENCY = 'USD';
+export const PLATFORM_CURRENCY = 'EGP';
 
 /**
  * The reference is only generated once the booking is Confirmed (FLT-23,
