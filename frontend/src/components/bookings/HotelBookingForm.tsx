@@ -15,7 +15,7 @@ import { LoadingState } from "@/components/ui/Loading";
 import { Card, PageHeader } from "@/components/ui/PageHeader";
 import { api, ApiError } from "@/lib/api";
 import type { HotelBooking, HotelQuote } from "@/lib/booking-types";
-import { formatDate } from "@/lib/format";
+import { PLATFORM_CURRENCY, formatDate } from "@/lib/format";
 import type { AvailableRoom, HotelDetails } from "@/lib/hotel-types";
 import { isValidDay } from "@/lib/hotel-types";
 import { bookingPath, hotelPath, ROUTES } from "@/lib/routes";
@@ -202,9 +202,9 @@ function HotelForm({
                           </span>
                         </span>
                         <span className="text-right">
-                          <Money amount={room.totalPrice} currency="USD" className="font-semibold" />
+                          <Money amount={room.totalPrice} currency={PLATFORM_CURRENCY} className="font-semibold" />
                           <span className="block text-xs text-muted">
-                            <Money amount={room.pricePerNight} currency="USD" inline approxClassName="hidden" /> / night
+                            <Money amount={room.pricePerNight} currency={PLATFORM_CURRENCY} inline approxClassName="hidden" /> / night
                           </span>
                         </span>
                       </span>

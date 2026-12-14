@@ -18,6 +18,17 @@ export class ItineraryActivity {
 
   @Prop({ type: [{ _id: { type: Types.ObjectId, default: () => new Types.ObjectId() }, url: { type: String, required: true }, filename: { type: String, required: true } }], default: [] })
   images?: { _id: Types.ObjectId; url: string; filename: string }[];
+
+  /** ITN-10: optional time (HH:MM). */
+  @Prop({ trim: true, match: /^([01]\d|2[0-3]):[0-5]\d$/ })
+  time?: string;
+
+  /** ITN-10: optional cost, counted under Activities in the budget (ITN-14). */
+  @Prop({ min: 0 })
+  cost?: number;
+
+  @Prop({ uppercase: true, match: /^[A-Z]{3}$/ })
+  costCurrency?: string;
 }
 
 export const ItineraryActivitySchema = SchemaFactory.createForClass(ItineraryActivity);
@@ -56,6 +67,14 @@ export class TransportCost {
   @Prop({ required: true, uppercase: true, match: /^[A-Z]{3}$/ })
   currency: string;
 
+  /** ITN-16: how the trip is made. */
+  @Prop({ trim: true, enum: ['flight', 'train', 'bus', 'car', 'ferry', 'other'], default: 'other' })
+  mode?: string;
+
+  /** ITN-16: the day of the itinerary the trip happens on. */
+  @Prop({ min: 1 })
+  dayNumber?: number;
+
   @Prop({ trim: true })
   description?: string;
 }
@@ -79,6 +98,10 @@ export class ItineraryDay {
 
   @Prop({ type: [BudgetEntrySchema], default: [] })
   budgets: BudgetEntry[];
+
+  /** ITN-05: free-text notes for the day. */
+  @Prop({ trim: true, maxlength: 2000, default: '' })
+  notes?: string;
 }
 
 export const ItineraryDaySchema = SchemaFactory.createForClass(ItineraryDay);

@@ -148,9 +148,38 @@ export interface BaggagePolicy {
   maxExtraBags: number;
 }
 
-export interface CancellationPolicy {
-  cancellationDeadlineHours: number;
+/** FLT-09: one cancellation tier. */
+export interface CancellationTier {
+  daysBeforeDeparture: number;
   refundPercentage: number;
+}
+
+/**
+ * FLT-09: an airline's cancellation tiers. Older data may still hold the
+ * single { cancellationDeadlineHours, refundPercentage } rule.
+ */
+export type CancellationPolicy =
+  | { tiers: CancellationTier[] }
+  | { cancellationDeadlineHours: number; refundPercentage: number };
+
+/** The tiers of a policy, highest threshold first. */
+export function policyTiers(policy: CancellationPolicy | null | undefined): CancellationTier[] {
+  if (!policy) return [];
+  if ("tiers" in policy && Array.isArray(policy.tiers)) {
+    return [...policy.tiers].sort((a, b) => b.daysBeforeDeparture - a.daysBeforeDeparture);
+  }
+  if ("cancellationDeadlineHours" in policy) {
+    return [{ daysBeforeDeparture: Math.ceil(policy.cancellationDeadlineHours / 24), refundPercentage: policy.refundPercentage }];
+  }
+  return [];
+}
+
+/** "7+ days before departure: 100% refund" */
+export function describeTier(t: CancellationTier): string {
+  const when = t.daysBeforeDeparture === 0
+    ? "Any time before departure"
+    : `${t.daysBeforeDeparture}+ day${t.daysBeforeDeparture === 1 ? "" : "s"} before departure`;
+  return `${when}: ${t.refundPercentage}% refund`;
 }
 
 export interface AirlineDetails extends Airline {

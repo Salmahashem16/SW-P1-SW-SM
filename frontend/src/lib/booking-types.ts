@@ -25,10 +25,8 @@ export interface Place {
   timeZone: string;
 }
 
-export interface FlightCancellationPolicy {
-  cancellationDeadlineHours: number;
-  refundPercentage: number;
-}
+export type { CancellationPolicy as FlightCancellationPolicy } from "@/lib/flight-types";
+import type { CancellationPolicy as FlightCancellationPolicy } from "@/lib/flight-types";
 
 export interface FlightBaggagePolicy {
   extraBagPrice: number;

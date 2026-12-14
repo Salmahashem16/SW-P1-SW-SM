@@ -444,7 +444,7 @@ function CreateCabinForm({
           cabinClass,
           capacity: Number(data.get("capacity")),
           price: Number(data.get("price")),
-          currency: "USD",
+          currency: "EGP",
           freeBaggageCount: Number(
             data.get("freeBaggageCount"),
           ),
@@ -558,7 +558,7 @@ function CreateCabinForm({
                     />
                   </Field>
 
-                  <Field label="Ticket price (USD)">
+                  <Field label="Ticket price (EGP)">
                     <input
                       type="number"
                       name="price"
@@ -596,7 +596,7 @@ function CreateCabinForm({
 
                   <Field label="Currency">
                     <input
-                      value="USD"
+                      value="EGP"
                       readOnly
                       className={`${inputStyle} bg-slate-100`}
                     />

@@ -10,9 +10,20 @@ import { ImageUploader } from "@/components/ui/ImageUploader";
 import { api, ApiError } from "@/lib/api";
 import type { Activity, Attraction, ItineraryDay } from "@/lib/itinerary-types";
 import { fetchAttractions } from "@/lib/reference";
+import { formatMoney } from "@/lib/format";
+import { COMMON_CURRENCIES } from "@/lib/validation";
 import type { EditorContext } from "./types";
 
 const MAX_IMAGES = 5;
+
+type ActivityBody = {
+  name: string;
+  description: string;
+  attractionId?: string;
+  time?: string;
+  cost?: number | null;
+  costCurrency?: string;
+};
 
 /** ITN-10 activities for one day, with ITN-12 images. */
 export function ActivityList({ day, ctx }: { day: ItineraryDay; ctx: EditorContext }) {
@@ -84,7 +95,13 @@ function ActivityItem({ activity, attractions, ctx }: { activity: Activity; attr
     <li className="rounded-lg border border-border bg-surface/50 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="font-medium">{activity.name}</p>
+          <p className="font-medium">
+            {activity.time && <span className="mr-1 text-muted">{activity.time}</span>}
+            {activity.name}
+          </p>
+          {typeof activity.cost === "number" && (
+            <p className="text-xs text-muted">Cost: {formatMoney(activity.cost, activity.costCurrency ?? "EGP")}</p>
+          )}
           {attraction && <p className="text-xs text-primary">📍 {attraction.name}</p>}
           {activity.description && <p className="mt-1 whitespace-pre-line text-sm text-muted">{activity.description}</p>}
         </div>
@@ -199,26 +216,43 @@ function ActivityForm({
 }: {
   activity?: Activity;
   attractions: Attraction[];
-  onSubmit: (body: { name: string; description: string; attractionId?: string }) => Promise<void>;
+  onSubmit: (body: ActivityBody) => Promise<void>;
   onCancel: () => void;
 }) {
   const [name, setName] = useState(activity?.name ?? "");
   const [description, setDescription] = useState(activity?.description ?? "");
   const [attractionId, setAttractionId] = useState(activity?.attractionId ?? "");
+  const [time, setTime] = useState(activity?.time ?? "");
+  const [cost, setCost] = useState(activity?.cost !== undefined && activity?.cost !== null ? String(activity.cost) : "");
+  const [costCurrency, setCostCurrency] = useState(activity?.costCurrency ?? "EGP");
   const [error, setError] = useState<string | null>(null);
+  const [costError, setCostError] = useState<string | null>(null);
   const [general, setGeneral] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    let bad = false;
     if (!name.trim()) {
       setError("Name is required");
-      return;
+      bad = true;
     }
+    const costValue = cost.trim() === "" ? null : Number(cost);
+    if (costValue !== null && (!Number.isFinite(costValue) || costValue < 0)) {
+      setCostError("Cost can't be negative");
+      bad = true;
+    }
+    if (bad) return;
     setSaving(true);
     setGeneral([]);
     try {
-      await onSubmit({ name: name.trim(), description: description.trim(), ...(attractionId ? { attractionId } : {}) });
+      await onSubmit({
+        name: name.trim(),
+        description: description.trim(),
+        ...(attractionId ? { attractionId } : {}),
+        ...(time ? { time } : activity?.time ? { time: "" } : {}),
+        ...(costValue !== null ? { cost: costValue, costCurrency } : activity?.cost !== undefined ? { cost: null } : {}),
+      });
     } catch (err) {
       setGeneral(err instanceof ApiError ? err.messages : ["Something went wrong. Please try again."]);
       setSaving(false);
@@ -257,6 +291,27 @@ function ActivityForm({
         </SelectField>
       )}
       <TextAreaField label="Description (optional)" rows={2} value={description} maxLength={1000} onChange={(e) => setDescription(e.target.value)} />
+      <div className="grid gap-2 sm:grid-cols-3">
+        <TextField label="Time (optional)" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+        <TextField
+          label="Cost (optional)"
+          type="number"
+          min={0}
+          step="0.01"
+          inputMode="decimal"
+          value={cost}
+          onChange={(e) => {
+            setCost(e.target.value);
+            setCostError(null);
+          }}
+          error={costError ?? undefined}
+        />
+        <SelectField label="Cost currency" value={costCurrency} onChange={(e) => setCostCurrency(e.target.value)}>
+          {COMMON_CURRENCIES.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </SelectField>
+      </div>
       <ErrorList messages={general} />
       <div className="flex gap-2">
         <Button type="submit" size="sm" loading={saving}>

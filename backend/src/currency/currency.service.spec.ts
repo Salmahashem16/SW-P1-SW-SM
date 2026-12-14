@@ -5,34 +5,34 @@ describe('parseRates', () => {
     const view = parseRates(
       {
         result: 'success',
-        base_code: 'USD',
+        base_code: 'EGP',
         time_last_update_utc: 'Fri, 11 Dec 2026 00:02:31 +0000',
-        rates: { USD: 1, EUR: 0.92, EGP: 48.5, bad: 2, XXX: -1, YYY: 'x' },
+        rates: { EGP: 1, EUR: 0.92, USD: 48.5, bad: 2, XXX: -1, YYY: 'x' },
       },
-      'https://open.er-api.com/v6/latest/USD',
+      'https://open.er-api.com/v6/latest/EGP',
     );
     expect(view.available).toBe(true);
-    expect(view.rates).toEqual({ USD: 1, EUR: 0.92, EGP: 48.5 });
+    expect(view.rates).toEqual({ EGP: 1, EUR: 0.92, USD: 48.5 });
     expect(view.source).toBe('open.er-api.com');
     expect(view.updatedAt).toBe('2026-12-11T00:02:31.000Z');
   });
 
   it('reads the Frankfurter shape', () => {
     const view = parseRates(
-      { base: 'USD', date: '2026-12-10', rates: { EUR: 0.9 } },
-      'https://api.frankfurter.app/latest?from=USD',
+      { base: 'EGP', date: '2026-12-10', rates: { EUR: 0.9 } },
+      'https://api.frankfurter.app/latest?from=EGP',
     );
     expect(view.rates.EUR).toBe(0.9);
-    expect(view.rates.USD).toBe(1);
+    expect(view.rates.EGP).toBe(1);
   });
 
   it('refuses rates quoted against another base', () => {
-    expect(() => parseRates({ base: 'EUR', rates: { USD: 1.1 } }, 'https://x.test')).toThrow();
+    expect(() => parseRates({ base: 'EUR', rates: { EGP: 1.1 } }, 'https://x.test')).toThrow();
   });
 
   it('refuses a source error', () => {
     expect(() =>
-      parseRates({ result: 'error', base_code: 'USD', rates: {} }, 'https://x.test'),
+      parseRates({ result: 'error', base_code: 'EGP', rates: {} }, 'https://x.test'),
     ).toThrow();
   });
 });

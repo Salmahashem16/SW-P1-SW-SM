@@ -204,14 +204,56 @@ export function flightBookingGroupFilter(
   }
 }
 
+/** FLT-09: one tier of an airline's cancellation policy. */
+export interface FlightCancellationTier {
+  daysBeforeDeparture: number;
+  refundPercentage: number;
+}
+
+/**
+ * FLT-09: an airline's cancellation policy is a list of tiers. Older data
+ * stored a single { cancellationDeadlineHours, refundPercentage } rule; it is
+ * read as one tier so existing bookings keep working.
+ */
+export type FlightCancellationPolicy =
+  | { tiers: FlightCancellationTier[] }
+  | { cancellationDeadlineHours: number; refundPercentage: number };
+
+export function cancellationTiers(
+  policy: FlightCancellationPolicy | null | undefined,
+): FlightCancellationTier[] {
+  if (!policy) return [];
+  if ('tiers' in policy && Array.isArray(policy.tiers)) {
+    return [...policy.tiers].sort((a, b) => b.daysBeforeDeparture - a.daysBeforeDeparture);
+  }
+  if ('cancellationDeadlineHours' in policy) {
+    return [{
+      daysBeforeDeparture: Math.ceil(policy.cancellationDeadlineHours / 24),
+      refundPercentage: policy.refundPercentage,
+    }];
+  }
+  return [];
+}
+
+/**
+ * FLT-09: the tier with the highest threshold not exceeding the days
+ * remaining before departure; 0% when no tier applies.
+ */
+export function refundTierFor(
+  policy: FlightCancellationPolicy | null | undefined,
+  departureAt: Date,
+  now: Date = new Date(),
+): { tier: FlightCancellationTier | null; daysRemaining: number } {
+  const daysRemaining = (departureAt.getTime() - now.getTime()) / (24 * 60 * 60 * 1000);
+  const tier = cancellationTiers(policy).find((t) => t.daysBeforeDeparture <= daysRemaining) ?? null;
+  return { tier, daysRemaining };
+}
+
 export interface CancellationSegmentInput {
   flightId: string;
   flightNumber: string | null;
   subtotal: number | null;
-  cancellationPolicy: {
-    cancellationDeadlineHours: number;
-    refundPercentage: number;
-  } | null;
+  cancellationPolicy: FlightCancellationPolicy | null;
 }
 
 export interface CancellationFlightState {
@@ -225,8 +267,11 @@ export interface FlightCancellationQuote {
   reason: string | null;
   refundAmount: number;
   refundPercentage: number;
-  /** The earliest deadline across segments: after it, cancelling is refused. */
+  /** Departure of the outbound flight: after it, cancelling is refused (FLT-26). */
   deadline: Date | null;
+  /** FLT-09: days left before the outbound departure, and the tier used. */
+  daysRemaining: number | null;
+  appliedTier: FlightCancellationTier | null;
   segments: {
     flightId: string;
     flightNumber: string | null;
@@ -240,8 +285,10 @@ export interface FlightCancellationQuote {
 
 /**
  * FLT-26: the refund for cancelling a whole booking now. Used by both the
- * preview and the cancellation itself so they can never disagree. Every
- * segment must still be Scheduled and before its airline's deadline.
+ * preview and the cancellation itself so they can never disagree. A booking
+ * can be cancelled any time before departure while its flights are
+ * Scheduled. The refund uses the airline's tiers (FLT-09); a round trip is
+ * cancelled as a whole using the outbound segment's tier (FLT-12 a).
  */
 export function computeFlightCancellation(
   segments: CancellationSegmentInput[],
@@ -250,72 +297,61 @@ export function computeFlightCancellation(
   now: Date = new Date(),
 ): FlightCancellationQuote {
   let reason: string | null = null;
-  let refund = 0;
-  let earliest: Date | null = null;
-  const details: FlightCancellationQuote['segments'] = [];
+  if (segments.length === 0) reason = 'Booking segments are unavailable';
 
-  if (segments.length === 0) {
-    reason = 'Booking segments are unavailable';
+  const flights = segments.map((s) => flightsById.get(s.flightId) ?? null);
+  if (flights.some((f) => !f)) reason ??= 'Flight details unavailable';
+  if (flights.some((f) => f && f.status !== 'Scheduled')) {
+    reason ??= 'Flight is no longer eligible for customer cancellation';
   }
 
-  for (const segment of segments) {
-    const policy = segment.cancellationPolicy;
-    const flight = flightsById.get(segment.flightId);
+  // The outbound segment is the one that departs first.
+  let outboundIndex = -1;
+  flights.forEach((f, i) => {
+    if (f && (outboundIndex < 0 || f.departureAt < flights[outboundIndex]!.departureAt)) outboundIndex = i;
+  });
+  const outbound = outboundIndex >= 0 ? segments[outboundIndex] : null;
+  const outboundFlight = outboundIndex >= 0 ? flights[outboundIndex] : null;
 
-    if (!policy || !flight || segment.subtotal == null) {
-      reason ??= 'Cancellation policy or flight details unavailable';
-      details.push({
-        flightId: segment.flightId,
-        flightNumber: segment.flightNumber,
-        departureAt: flight?.departureAt ?? null,
-        deadline: null,
-        refundPercentage: null,
-        subtotal: segment.subtotal,
-        refundAmount: null,
-      });
-      continue;
+  let percentage = 0;
+  let appliedTier: FlightCancellationTier | null = null;
+  let daysRemaining: number | null = null;
+  if (outbound && outboundFlight) {
+    if (outboundFlight.departureAt.getTime() <= now.getTime()) {
+      reason ??= 'The flight has already departed';
     }
+    const result = refundTierFor(outbound.cancellationPolicy, outboundFlight.departureAt, now);
+    appliedTier = result.tier;
+    daysRemaining = Math.max(0, Math.round(result.daysRemaining * 100) / 100);
+    percentage = result.tier?.refundPercentage ?? 0;
+  }
 
-    const deadline = new Date(
-      flight.departureAt.getTime() - policy.cancellationDeadlineHours * 60 * 60 * 1000,
-    );
-    const hoursBeforeDeparture =
-      (flight.departureAt.getTime() - now.getTime()) / (1000 * 60 * 60);
+  const refundAmount = reason === null
+    ? Math.min(totalAmount, Math.round(totalAmount * percentage) / 100)
+    : 0;
 
-    if (flight.status !== 'Scheduled') {
-      reason ??= 'Flight is no longer eligible for customer cancellation';
-    } else if (
-      hoursBeforeDeparture <= 0 ||
-      hoursBeforeDeparture < policy.cancellationDeadlineHours
-    ) {
-      reason ??= 'The cancellation deadline has passed';
-    }
-
-    const segmentRefund = segment.subtotal * (policy.refundPercentage / 100);
-    refund += segmentRefund;
-    if (!earliest || deadline < earliest) earliest = deadline;
-
-    details.push({
+  const details: FlightCancellationQuote['segments'] = segments.map((segment, i) => {
+    const flight = flights[i];
+    const segmentRefund = segment.subtotal == null ? null : toCents(segment.subtotal * (percentage / 100));
+    return {
       flightId: segment.flightId,
       flightNumber: segment.flightNumber,
-      departureAt: flight.departureAt,
-      deadline,
-      refundPercentage: policy.refundPercentage,
+      departureAt: flight?.departureAt ?? null,
+      deadline: flight?.departureAt ?? null,
+      refundPercentage: percentage,
       subtotal: segment.subtotal,
-      refundAmount: toCents(segmentRefund),
-    });
-  }
-
-  const refundAmount = Math.min(totalAmount, Math.round(refund * 100) / 100);
-  const refundPercentage =
-    totalAmount > 0 ? Math.round((refundAmount / totalAmount) * 10000) / 100 : 0;
+      refundAmount: segmentRefund,
+    };
+  });
 
   return {
     eligible: reason === null,
     reason,
     refundAmount,
-    refundPercentage,
-    deadline: earliest,
+    refundPercentage: percentage,
+    deadline: outboundFlight?.departureAt ?? null,
+    daysRemaining,
+    appliedTier,
     segments: details,
   };
 }

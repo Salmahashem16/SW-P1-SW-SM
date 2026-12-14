@@ -1,4 +1,5 @@
 
+import { PLATFORM_CURRENCY } from '../../bookings/booking-status';
 import { ApiProperty } from '@nestjs/swagger';
 import {
   IsIn,
@@ -26,8 +27,8 @@ export class CreateCabinDto {
   @IsPositive()
   price!: number;
 
-  @ApiProperty({ example: 'USD' })
-  @IsIn(['USD'])
+  @ApiProperty({ example: 'EGP' })
+  @IsIn([PLATFORM_CURRENCY])
   currency!: string;
 
   @ApiProperty({ example: 1 })

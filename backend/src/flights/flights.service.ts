@@ -454,14 +454,41 @@ async searchFlights(dto: SearchFlightsDto) {
       .lean()
       .exec();
 
+    // FLT-11: available seats = total - booked (Confirmed) - held (live holds).
+    const now = new Date();
+    const takenRows = flights.length === 0 ? [] : await this.flightBookingModel
+      .aggregate<{ _id: { flightId: unknown; cabinClass: string }; seats: number }>([
+        {
+          $match: {
+            'segments.flightId': { $in: flights.map((f) => f._id) },
+            $or: [
+              { status: 'confirmed' },
+              { status: 'pendingPayment', holdExpiresAt: { $gt: now } },
+            ],
+          },
+        },
+        { $unwind: '$segments' },
+        { $match: { 'segments.flightId': { $in: flights.map((f) => f._id) } } },
+        {
+          $group: {
+            _id: { flightId: '$segments.flightId', cabinClass: '$segments.cabinClass' },
+            seats: { $sum: '$seatCount' },
+          },
+        },
+      ])
+      .exec();
+    const taken = new Map(
+      takenRows.map((r) => [`${String(r._id.flightId)}:${r._id.cabinClass}`, r.seats]),
+    );
+    const seatsLeft = (flightId: unknown, cabin: { cabinClass: string; capacity: number }) =>
+      Math.max(0, cabin.capacity - (taken.get(`${String(flightId)}:${cabin.cabinClass}`) ?? 0));
+
     const results = flights.flatMap((flight) => {
-      // Cabins must have sufficient configured capacity.
-      // Actual seat availability will require booking/hold integration.
       const eligibleCabins = flight.cabins.filter(
         (cabin) =>
           (!cabinClass ||
             cabin.cabinClass === cabinClass) &&
-          cabin.capacity >= passengerCount &&
+          seatsLeft(flight._id, cabin) >= passengerCount &&
           (minPrice === undefined ||
             cabin.price >= minPrice) &&
           (maxPrice === undefined ||
@@ -1127,6 +1154,13 @@ async updateCancellationPolicy(
   // Only the moderator assigned to this airline can update its policy.
   this.assertAirlineOwnership(user, airlineId);
 
+  const thresholds = dto.tiers.map((t) => t.daysBeforeDeparture);
+  if (new Set(thresholds).size !== thresholds.length) {
+    throw new BadRequestException(
+      'Each cancellation tier needs a different days-before-departure value',
+    );
+  }
+
   const airline = await this.airlineModel
     .findOneAndUpdate(
       {
@@ -1136,9 +1170,12 @@ async updateCancellationPolicy(
       {
         $set: {
           cancellationPolicy: {
-            cancellationDeadlineHours:
-              dto.cancellationDeadlineHours,
-            refundPercentage: dto.refundPercentage,
+            tiers: [...dto.tiers]
+              .map((t) => ({
+                daysBeforeDeparture: t.daysBeforeDeparture,
+                refundPercentage: t.refundPercentage,
+              }))
+              .sort((a, b) => b.daysBeforeDeparture - a.daysBeforeDeparture),
           },
         },
       },

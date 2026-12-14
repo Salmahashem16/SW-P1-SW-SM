@@ -13,6 +13,7 @@ import type {
   Flight,
   Cabin,
 } from "@/lib/flight-types";
+import { policyTiers } from "@/lib/flight-types";
 
 interface Props {
   airline: AirlineDetails;
@@ -594,7 +595,7 @@ function EditCabinForm({
             />
           </Field>
 
-          <Field label="Ticket price (USD)">
+          <Field label="Ticket price (EGP)">
             <input
               name="price"
               type="number"
@@ -728,91 +729,111 @@ function BaggagePolicyForm({
   );
 }
 
-// FLT-09: Cancellation policy.
+// FLT-09: Cancellation tiers.
 function CancellationPolicyForm({
   airline,
 }: {
   airline: AirlineDetails;
 }) {
   const { busy, error, run } = useUpdateAction();
+  const [tiers, setTiers] = useState<{ days: string; pct: string }[]>(() => {
+    const existing = policyTiers(airline.cancellationPolicy);
+    return existing.length > 0
+      ? existing.map((t) => ({ days: String(t.daysBeforeDeparture), pct: String(t.refundPercentage) }))
+      : [{ days: "", pct: "" }];
+  });
+  const [formError, setFormError] = useState("");
 
-  async function handleSubmit(
-    event: FormEvent<HTMLFormElement>,
-  ) {
+  const update = (i: number, key: "days" | "pct", value: string) =>
+    setTiers((old) => old.map((t, j) => (j === i ? { ...t, [key]: value } : t)));
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    const data = new FormData(event.currentTarget);
-
+    setFormError("");
+    const parsed = tiers.map((t) => ({
+      daysBeforeDeparture: Number(t.days),
+      refundPercentage: Number(t.pct),
+    }));
+    if (parsed.some((t) => !Number.isInteger(t.daysBeforeDeparture) || t.daysBeforeDeparture < 0)) {
+      setFormError("Days before departure must be a whole number, 0 or more.");
+      return;
+    }
+    if (parsed.some((t) => !Number.isFinite(t.refundPercentage) || t.refundPercentage < 0 || t.refundPercentage > 100)) {
+      setFormError("Refund percentage must be between 0 and 100.");
+      return;
+    }
+    if (new Set(parsed.map((t) => t.daysBeforeDeparture)).size !== parsed.length) {
+      setFormError("Each tier needs a different number of days.");
+      return;
+    }
     await run(async () => {
-      await api(
-        `/airlines/${airline._id}/cancellation-policy`,
-        {
-          method: "PUT",
-          body: {
-            cancellationDeadlineHours: Number(
-              data.get("cancellationDeadlineHours"),
-            ),
-            refundPercentage: Number(
-              data.get("refundPercentage"),
-            ),
-          },
-        },
-      );
-    }, "Cancellation policy updated successfully.");
+      await api(`/airlines/${airline._id}/cancellation-policy`, {
+        method: "PUT",
+        body: { tiers: parsed },
+      });
+    }, "Cancellation tiers updated successfully.");
   }
 
   return (
     <section className={cardStyle}>
-      <h2 className="text-2xl font-bold">
-        Cancellation policy
-      </h2>
+      <h2 className="text-2xl font-bold">Cancellation tiers</h2>
 
       <p className="text-sm text-slate-500">
-        Configure the cancellation deadline and refund
-        percentage.
+        A cancellation uses the tier with the highest number of days that is not more than the days left before
+        departure. If no tier applies, the refund is 0%.
       </p>
 
       <form onSubmit={handleSubmit}>
         <fieldset disabled={busy} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Deadline (hours before departure)">
-              <input
-                name="cancellationDeadlineHours"
-                type="number"
-                min="0"
-                step="1"
-                defaultValue={
-                  airline.cancellationPolicy
-                    ?.cancellationDeadlineHours ?? ""
-                }
-                required
-                className={inputStyle}
-              />
-            </Field>
+          {tiers.map((t, i) => (
+            <div key={i} className="grid items-end gap-4 sm:grid-cols-[1fr_1fr_auto]">
+              <Field label={`Tier ${i + 1}: days before departure`}>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={t.days}
+                  onChange={(e) => update(i, "days", e.target.value)}
+                  required
+                  className={inputStyle}
+                />
+              </Field>
+              <Field label="Refund percentage (%)">
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={t.pct}
+                  onChange={(e) => update(i, "pct", e.target.value)}
+                  required
+                  className={inputStyle}
+                />
+              </Field>
+              <button
+                type="button"
+                className="rounded-lg border px-3 py-2 text-sm"
+                disabled={tiers.length === 1}
+                onClick={() => setTiers((old) => old.filter((_, j) => j !== i))}
+                aria-label={`Remove tier ${i + 1}`}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
 
-            <Field label="Refund percentage (%)">
-              <input
-                name="refundPercentage"
-                type="number"
-                min="0"
-                max="100"
-                step="0.01"
-                defaultValue={
-                  airline.cancellationPolicy
-                    ?.refundPercentage ?? ""
-                }
-                required
-                className={inputStyle}
-              />
-            </Field>
-          </div>
+          <button
+            type="button"
+            className="rounded-lg border px-3 py-2 text-sm"
+            onClick={() => setTiers((old) => [...old, { days: "", pct: "" }])}
+          >
+            Add tier
+          </button>
 
-          <ErrorMessage message={error} />
+          <ErrorMessage message={formError || error} />
 
           <button type="submit" className={buttonStyle}>
-            {busy
-              ? "Saving..."
-              : "Save cancellation policy"}
+            {busy ? "Saving..." : "Save cancellation tiers"}
           </button>
         </fieldset>
       </form>

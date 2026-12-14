@@ -12,6 +12,7 @@ import { Model, Types } from 'mongoose';
 import Stripe from 'stripe';
 import { RefundsService } from './refunds.service';
 import type { AuthUser } from '../auth/auth.types';
+import { PLATFORM_CURRENCY } from '../bookings/booking-status';
 import type { BookingType } from '../bookings/booking-status';
 import { FlightBookingsService } from '../bookings/flight-bookings/flight-bookings.service';
 import { HotelBookingsService } from '../bookings/hotel-bookings/hotel-bookings.service';
@@ -56,6 +57,52 @@ export class PaymentsService {
     return new Stripe(key);
   }
 
+  /**
+   * PAY-01: when a hold expires, its PaymentIntent is cancelled. Runs every
+   * minute (PaymentExpiryJob). A payment that already succeeded is left alone;
+   * the webhook refunds late payments (finalizeSuccessfulPayment).
+   */
+  async cancelExpiredIntents(now: Date = new Date()): Promise<number> {
+    const due = await this.paymentModel.find({
+      status: { $in: ['pending', 'processing', 'failed'] },
+      holdExpiresAt: { $lte: now },
+    }).exec();
+
+    let cancelled = 0;
+    for (const payment of due) {
+      const booking = await this.readBooking(payment);
+      if (booking && booking.status !== 'pendingPayment' && booking.status !== 'expired') {
+        continue;
+      }
+      if (booking?.status === 'pendingPayment' && booking.holdExpiresAt && booking.holdExpiresAt > now) {
+        continue;
+      }
+      try {
+        if (payment.stripePaymentIntentId) {
+          const stripe = this.getStripe();
+          const intent = await stripe.paymentIntents.retrieve(payment.stripePaymentIntentId);
+          if (intent.status === 'succeeded' || intent.status === 'processing') {
+            continue;
+          }
+          if (intent.status !== 'canceled') {
+            await stripe.paymentIntents.cancel(intent.id, {
+              cancellation_reason: 'abandoned',
+            });
+          }
+        }
+        await this.paymentModel.updateOne(
+          { _id: payment._id, status: { $in: ['pending', 'processing', 'failed'] } },
+          { $set: { status: 'cancelled', failureReason: 'holdExpired' } },
+        ).exec();
+        cancelled += 1;
+      } catch (error) {
+        // Try again next minute.
+        void error;
+      }
+    }
+    return cancelled;
+  }
+
   private getBookingService(type: BookingType) {
     return type === 'flight' ? this.flights : this.hotels;
   }
@@ -89,7 +136,7 @@ export class PaymentsService {
     const amountMinor = Math.round(payable.amount * 100);
 
     if (
-      payable.currency.toUpperCase() !== 'USD' ||
+      payable.currency.toUpperCase() !== PLATFORM_CURRENCY ||
       !Number.isSafeInteger(amountMinor) ||
       amountMinor < 50
     ) {

@@ -1,6 +1,8 @@
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
+
+import type { FlightCancellationPolicy } from '../../bookings/flight-bookings/flight-booking.rules';
 
 import { providerStatusPlugin } from '../../common/provider-status';
 
@@ -51,27 +53,14 @@ export class Airline {
     maxExtraBags: number;
   } | null;
 
-  @Prop({
-    type: {
-      cancellationDeadlineHours: {
-        type: Number,
-        required: true,
-        min: 0,
-        validate: Number.isInteger,
-      },
-      refundPercentage: {
-        type: Number,
-        required: true,
-        min: 0,
-        max: 100,
-      },
-    },
-    default: null,
-  })
-  cancellationPolicy: {
-    cancellationDeadlineHours: number;
-    refundPercentage: number;
-  } | null;
+  /**
+   * FLT-09: cancellation tiers, each a unique days-before-departure
+   * threshold and a refund percentage. Older documents may still hold the
+   * single { cancellationDeadlineHours, refundPercentage } rule; the booking
+   * rules read both shapes (cancellationTiers()).
+   */
+  @Prop({ type: MongooseSchema.Types.Mixed, default: null })
+  cancellationPolicy: FlightCancellationPolicy | null;
 
   isActive: boolean;
   deactivatedAt: Date | null;

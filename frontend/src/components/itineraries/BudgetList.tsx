@@ -97,7 +97,7 @@ function BudgetForm({
 }) {
   const [category, setCategory] = useState<BudgetCategory>(entry?.category ?? "food");
   const [amount, setAmount] = useState(entry ? String(entry.amount) : "");
-  const [currency, setCurrency] = useState(entry?.currency ?? "USD");
+  const [currency, setCurrency] = useState(entry?.currency ?? "EGP");
   const [description, setDescription] = useState(entry?.description ?? "");
   const [error, setError] = useState<string | null>(null);
   const [general, setGeneral] = useState<string[]>([]);

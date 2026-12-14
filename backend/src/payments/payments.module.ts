@@ -9,6 +9,7 @@ import { RefundsController } from './refunds.controller';
 import { RefundsService } from './refunds.service';
 import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
+import { PaymentExpiryJob } from './payment-expiry.job';
 import {
   Payment,
   PaymentSchema,
@@ -28,7 +29,7 @@ import {
     ]),
   ],
   controllers: [PaymentsController, RefundsController],
-  providers: [PaymentsService, RefundsService],
+  providers: [PaymentsService, RefundsService, PaymentExpiryJob],
   exports: [PaymentsService, RefundsService, MongooseModule],
 })
 export class PaymentsModule {}

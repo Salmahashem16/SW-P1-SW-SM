@@ -58,6 +58,6 @@ export function validate<F extends string>(
 
 /** Common ISO codes for the currency picker; any 3-letter code is accepted. */
 export const COMMON_CURRENCIES = [
-  "USD", "EUR", "GBP", "EGP", "SAR", "AED", "KWD", "QAR", "JOD", "TRY",
+  "EGP", "USD", "EUR", "GBP", "SAR", "AED", "KWD", "QAR", "JOD", "TRY",
   "CHF", "JPY", "CNY", "INR", "CAD", "AUD",
 ];
