@@ -18,6 +18,7 @@
  * Writes eval-output/EVAL-DATA.md (accounts, IDs, times) and test files in
  * eval-files/. Both folders are git-ignored.
  */
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -193,10 +194,16 @@ async function seed(ctx: any) {
   const uploadDir = process.env.UPLOAD_DIR ?? join(process.cwd(), 'uploads');
   await mkdir(uploadDir, { recursive: true });
   let pic = 0;
+  // Same names and folders as the app's own uploads, so the server serves them:
+  // GEN-08 images are <uuid>.png in UPLOAD_DIR, activity images are in uploads/itinerary-activities.
+  const activityDir = join(process.cwd(), 'uploads', 'itinerary-activities');
+  await mkdir(activityDir, { recursive: true });
   const upload = async (label: string) => {
-    const filename = `eval-${label}-${Date.now().toString(36)}${pic}.png`;
-    await writeFile(join(uploadDir, filename), picture(pic++));
-    return { _id: new Types.ObjectId(), filename, url: `/api/uploads/${filename}` };
+    const filename = `${randomUUID()}.png`;
+    const isActivity = label === 'activity';
+    await writeFile(join(isActivity ? activityDir : uploadDir, filename), picture(pic++));
+    const url = isActivity ? `/api/activities/images/${filename}` : `/api/uploads/${filename}`;
+    return { _id: new Types.ObjectId(), filename, url };
   };
   const filesDir = join(process.cwd(), 'eval-files');
   await mkdir(filesDir, { recursive: true });
